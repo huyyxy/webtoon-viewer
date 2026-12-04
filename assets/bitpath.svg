@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="1024" height="1024">
+  <title>Webtoon Viewer</title>
+  <defs>
+    <linearGradient id="gold" x2="0.75" y2="1">
+      <stop stop-color="#ffe77a"/>
+      <stop offset="0.54" stop-color="#ffcf39"/>
+      <stop offset="1" stop-color="#f2ac17"/>
+    </linearGradient>
+  </defs>
+  <rect x="9" y="9" width="110" height="110" rx="25" fill="url(#gold)"/>
+  <!-- A continuous strip folds back between the two visible panels. -->
+  <path d="M35 60 88 48 92 68 40 80Z" fill="#a46012"/>
+  <g fill="#30281f">
+    <path d="M39 33Q39 30 43 30H92Q96 30 95 34L90 54 33 66Z"/>
+    <path d="M39 74 96 62 89 94Q88 98 84 98H36Q32 98 33 94Z"/>
+  </g>
+  <path d="m46 51 8-10 7 3 7-6h12L66 51l-10-3-5 5Z" fill="#ffe585"/>
+</svg>

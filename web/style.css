@@ -1,32 +1,65 @@
-:root { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; color: #172e2a; background: #fff; }
+:root {
+  --ink: #30281f;
+  --muted: #65594b;
+  --gold: #ffcf39;
+  --paper: #fffcf5;
+  --line: #e3d8c4;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
 * { box-sizing: border-box; }
 body, figure { margin: 0; }
 a { color: inherit; text-decoration: none; }
-a:focus-visible { outline: 3px solid #127b72; outline-offset: 5px; }
-header, main, footer { width: min(1120px, 92%); margin-inline: auto; }
-header, footer { display: flex; align-items: center; justify-content: space-between; }
-header { height: 76px; font-size: 14px; }
-.brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 750; font-size: 19px; }
-.brand img { width: 36px; height: 36px; }
-.hero { background: radial-gradient(ellipse at top, #e9fbf4, transparent 67%), linear-gradient(155deg,#bfeee2,#dcf6ee 62%,#b0e6da); border-radius: 24px; overflow: hidden; padding: clamp(35px,5vw,70px) 6% 0; text-align: center; }
-.version { display: inline-block; background: #ffffffa8; color: #226357; border: 1px solid #94cdbd; padding: 5px 12px; border-radius: 30px; font: 600 13px ui-monospace, monospace; }
-h1 { font-size: clamp(44px,7vw,88px); line-height: 1.05; letter-spacing: -.065em; margin: 14px 0; }
-.lead { font-size: clamp(22px,3vw,34px); margin: 0; font-weight: 600; }
-.details, #downloads p { color: #506760; line-height: 1.8; }
-.primary { display: inline-flex; gap: 20px; background: #006e57; color: white; font-weight: 650; border-radius: 9px; padding: 12px 20px; margin: 8px 0 34px; }
-.primary:hover { background: #005642; }
-.folder-example { width: fit-content; max-width: 100%; margin: 0 auto 30px; padding: 16px 24px; text-align: left; background: #ffffffc9; border-radius: 12px; }
-.folder-example figcaption { font-weight: 600; }
-.folder-example pre { margin: 12px 0 0; line-height: 1.5; overflow-x: auto; }
-
-#downloads { padding: 52px 0; }
-h2 { font-size: clamp(26px,4vw,38px); margin: 0; letter-spacing: -.04em; }
-#downloads p { margin: 8px 0 22px; }
-.cards { display: grid; grid-template-columns: repeat(3,1fr); gap: 14px; }
-.card { display: grid; gap: 8px; border: 1px solid #d5e2dd; border-radius: 14px; padding: 24px; }
-.card strong { font-size: 21px; }
-.card small, footer { color: #546761; }
-.card b { margin-top: 14px; color: #00684f; }
-a.card:hover { background: #edfaf5; border-color: #008a6b; }
-footer { border-top: 1px solid #dfebe7; padding: 24px 0; font-size: 13px; }
-@media(max-width:700px) { .cards { grid-template-columns: 1fr; } .card { grid-template-columns: 1fr auto; } .card small { grid-column: 1; } .card b { grid-area: 1 / 2 / 3 / 3; align-self: center; margin: 0; } }
+a:focus-visible { outline: 3px solid #86500b; outline-offset: 4px; }
+header, main, footer { width: min(1160px, 92%); margin-inline: auto; }
+header, footer, .download-heading { display: flex; align-items: center; }
+header, footer { justify-content: space-between; }
+header { min-height: 76px; gap: 12px; font-size: 14px; }
+header > a:last-child:hover { text-decoration: underline; }
+.brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 750; font-size: 19px; letter-spacing: -.04em; }
+.brand img { width: 40px; height: 40px; }
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(28px, 5vw, 76px);
+  padding: clamp(30px, 5vw, 72px);
+  border-radius: 24px;
+  background: linear-gradient(125deg, #ffe77a, var(--gold) 62%, #f2ac17);
+}
+h1 { font-size: clamp(56px, 6.4vw, 92px); line-height: .93; letter-spacing: -.07em; margin: 0 0 24px; }
+h1 span { display: block; }
+.lead { font-size: clamp(21px, 2vw, 29px); line-height: 1.4; margin: 0; font-weight: 700; }
+.details { max-width: 37em; margin: 12px 0 24px; color: #514126; line-height: 1.8; }
+.primary { display: inline-flex; gap: 22px; align-items: center; padding: 13px 19px; border-radius: 8px; background: var(--ink); color: var(--paper); font-weight: 680; }
+.primary span { color: var(--gold); }
+.primary:hover { background: #4b3926; }
+.folder-example { position: relative; isolation: isolate; margin: 12px 7px; color: var(--paper); padding: clamp(22px, 3vw, 40px); }
+.folder-example::before, .folder-example::after { content: ""; position: absolute; inset: 0; border-radius: 12px; z-index: -1; }
+.folder-example::before { background: #a46012; transform: translate(4px, 8px) rotate(-4deg); }
+.folder-example::after { background: var(--ink); }
+.folder-example figcaption { font-weight: 650; line-height: 1.6; padding-bottom: 14px; border-bottom: 1px solid #655546; }
+.folder-example pre { margin: 16px 0 0; font: 14px/1.75 ui-monospace, SFMono-Regular, Consolas, monospace; overflow-x: auto; }
+.folder-example strong, .folder-example em { color: #ffe585; font-style: normal; }
+#downloads { padding: clamp(36px, 5vw, 64px) 0; }
+.download-heading { gap: 12px; flex-wrap: wrap; }
+h2 { font-size: clamp(26px, 3vw, 36px); margin: 0; letter-spacing: -.04em; }
+.version { font: 13px ui-monospace, monospace; color: var(--muted); }
+#downloads p { color: var(--muted); margin: 8px 0 22px; }
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.card { display: grid; gap: 7px; background: #fffefa; border: 1px solid var(--line); border-radius: 12px; padding: 22px; }
+.card strong { font-size: 22px; letter-spacing: -.035em; }
+.card small, footer, div.card b { color: var(--muted); }
+.card b { margin-top: 14px; font-size: 14px; }
+a.card b { color: #804c06; }
+a.card:hover { background: #fff2be; border-color: #ac751e; }
+footer { border-top: 1px solid var(--line); padding: 22px 0; font-size: 13px; }
+@media (max-width: 740px) {
+  .hero, .cards { grid-template-columns: 1fr; }
+  .hero { padding: clamp(20px, 5vw, 36px); gap: 20px; }
+  .folder-example { margin: 4px 6px 10px; }
+  .card { grid-template-columns: 1fr auto; }
+  .card small { grid-column: 1; }
+  .card b { grid-area: 1 / 2 / 3 / 3; align-self: center; margin: 0; }
+}
