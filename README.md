@@ -4,12 +4,13 @@
 
 Webtoon Viewer is a local vertical comic reader for macOS and Windows. Open a folder, read its chapters as continuous strips, and pick up where you left off on the next launch. Based on BitPath Viewer, it also opens individual images, PNG masks, whole-slide pathology images and grayscale DICOM studies.
 
-## Open a chapter
+## Comic folder structure
 
-Launch **Webtoon Viewer.app** on macOS or **Webtoon Viewer** on Windows. Choose **Open Folder** or drop a book or chapter folder onto the window.
+**Use one folder per book, one subfolder per chapter, and put the page images directly inside each chapter folder.** A chapter can contain a single long image or multiple pages in any mix of PNG, JPG/JPEG and WebP.
 
 ```text
 Book/
+├── cover.jpg
 ├── Chapter 1/
 │   ├── 1.jpg
 │   ├── 2.webp
@@ -18,9 +19,14 @@ Book/
     └── long-page.jpeg
 ```
 
-- **Open the book** to switch chapters with the dropdown or Previous/Next. Chapters and pages use natural filename order, so the example reads 1, 2, 10. A cover in the book root is skipped when chapter folders are present.
-- **Open a chapter directly** to read one long image or a mix of PNG, JPG/JPEG and WebP pages. Pages share a display width, preserve their proportions and meet without gaps.
-- **Mixed folders** are scanned recursively for readable DICOM images first. When none are found, the viewer looks for the comic structure above. Use **Open File** for individual images and TIFF slides.
+Choose **Open Folder** or drag the corresponding folder into the window.
+
+| To read | Select | What opens |
+| --- | --- | --- |
+| The whole book | `Book/` | Switch between Chapter 1 and Chapter 2. The root-level `cover.jpg` is skipped. |
+| One chapter | `Book/Chapter 1/` | Pages appear in the order `1.jpg → 2.webp → 10.png`, at equal width without gaps. A chapter folder can also stand on its own. |
+
+Chapters and pages use natural filename order. Numbers are compared by value, so zero-padding is optional. If your library contains several books, select the folder for the book you want to read. When a folder also contains readable DICOM images, the viewer opens the DICOM study first.
 
 ## Reading controls and bookmarks
 
