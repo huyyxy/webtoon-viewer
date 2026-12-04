@@ -222,6 +222,17 @@ struct Header {
     groups: BTreeMap<Vec<(Text, String)>, Vec<FrameRef>>,
 }
 
+#[derive(Debug)]
+pub struct NoDicomImages(Text);
+
+impl std::fmt::Display for NoDicomImages {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(&self.0, f)
+    }
+}
+
+impl std::error::Error for NoDicomImages {}
+
 pub fn catalog(path: &Path, cancelled: impl Fn() -> bool) -> Result<Catalog> {
     let mut studies: BTreeMap<String, StudyBuilder> = BTreeMap::new();
     let mut seen = HashSet::new();
@@ -315,7 +326,7 @@ pub fn catalog(path: &Path, cancelled: impl Fn() -> bool) -> Result<Catalog> {
     }
     ensure!(
         !studies.is_empty(),
-        Text::compose(|lang| {
+        NoDicomImages(Text::compose(|lang| {
             let details = warnings
                 .first()
                 .map_or(String::new(), |s| format!(": {}", s.get(lang)));
@@ -327,7 +338,7 @@ pub fn catalog(path: &Path, cancelled: impl Fn() -> bool) -> Result<Catalog> {
                     format!("No DICOM images found. Files scanned: {files}{details}")
                 }
             }
-        })
+        }))
     );
     let studies = studies
         .into_iter()

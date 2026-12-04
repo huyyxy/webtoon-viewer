@@ -42,7 +42,7 @@ To reproduce the generated-fixture checks, use a Python virtual environment and 
 ```sh
 python -m pip install "pydicom>=3,<4" numpy pillow tifffile pylibjpeg pylibjpeg-openjpeg
 python scripts/make-smoke-fixtures.py smoke-fixtures --lossy-jpeg2000
-python scripts/smoke.py "/path/to/bitpath-viewer" smoke-fixtures
+python scripts/smoke.py "/path/to/webtoon-viewer" smoke-fixtures
 ```
 
 The [CI workflow](../.github/workflows/packages.yml) also downloads a checksum-pinned Aperio slide to exercise the bundled OpenSlide runtime.

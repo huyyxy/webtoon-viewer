@@ -1,8 +1,8 @@
 Unicode true
-Name "BitPath Viewer"
+Name "Webtoon Viewer"
 OutFile "${OUTFILE}"
-InstallDir "$LOCALAPPDATA\BitPath Viewer"
-InstallDirRegKey HKCU "Software\BitPath Viewer" "InstallDir"
+InstallDir "$LOCALAPPDATA\Webtoon Viewer"
+InstallDirRegKey HKCU "Software\Webtoon Viewer" "InstallDir"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 ShowInstDetails show
@@ -21,38 +21,38 @@ ShowUninstDetails show
 
 Function .onInit
   ${IfNot} ${RunningX64}
-    MessageBox MB_ICONSTOP "BitPath Viewer requires Windows x64."
+    MessageBox MB_ICONSTOP "Webtoon Viewer requires Windows x64."
     Abort
   ${EndIf}
 FunctionEnd
 
-Section "BitPath Viewer"
+Section "Webtoon Viewer"
   SetOutPath "$INSTDIR"
-  File "${PAYLOAD}\bitpath-viewer.exe"
+  File "${PAYLOAD}\webtoon-viewer.exe"
   File "${PAYLOAD}\libopenslide-1.dll"
   SetOutPath "$INSTDIR\Licenses"
   File /r "${PAYLOAD}\Licenses\*"
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  WriteRegStr HKCU "Software\BitPath Viewer" "InstallDir" "$INSTDIR"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BitPathViewer" "DisplayName" "BitPath Viewer"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BitPathViewer" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BitPathViewer" "DisplayIcon" "$INSTDIR\bitpath-viewer.exe,0"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BitPathViewer" "UninstallString" '"$INSTDIR\Uninstall.exe"'
-  CreateDirectory "$SMPROGRAMS\BitPath Viewer"
-  CreateShortcut "$SMPROGRAMS\BitPath Viewer\BitPath Viewer.lnk" "$INSTDIR\bitpath-viewer.exe"
-  CreateShortcut "$SMPROGRAMS\BitPath Viewer\Uninstall.lnk" "$INSTDIR\Uninstall.exe"
+  WriteRegStr HKCU "Software\Webtoon Viewer" "InstallDir" "$INSTDIR"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\WebtoonViewer" "DisplayName" "Webtoon Viewer"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\WebtoonViewer" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\WebtoonViewer" "DisplayIcon" "$INSTDIR\webtoon-viewer.exe,0"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\WebtoonViewer" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  CreateDirectory "$SMPROGRAMS\Webtoon Viewer"
+  CreateShortcut "$SMPROGRAMS\Webtoon Viewer\Webtoon Viewer.lnk" "$INSTDIR\webtoon-viewer.exe"
+  CreateShortcut "$SMPROGRAMS\Webtoon Viewer\Uninstall.lnk" "$INSTDIR\Uninstall.exe"
 SectionEnd
 
 Section "Uninstall"
-  Delete "$SMPROGRAMS\BitPath Viewer\BitPath Viewer.lnk"
-  Delete "$SMPROGRAMS\BitPath Viewer\Uninstall.lnk"
-  RMDir "$SMPROGRAMS\BitPath Viewer"
-  Delete "$INSTDIR\bitpath-viewer.exe"
+  Delete "$SMPROGRAMS\Webtoon Viewer\Webtoon Viewer.lnk"
+  Delete "$SMPROGRAMS\Webtoon Viewer\Uninstall.lnk"
+  RMDir "$SMPROGRAMS\Webtoon Viewer"
+  Delete "$INSTDIR\webtoon-viewer.exe"
   Delete "$INSTDIR\libopenslide-1.dll"
   RMDir /r "$INSTDIR\Licenses"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
-  DeleteRegKey HKCU "Software\BitPath Viewer"
-  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BitPathViewer"
+  DeleteRegKey HKCU "Software\Webtoon Viewer"
+  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\WebtoonViewer"
 SectionEnd

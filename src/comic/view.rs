@@ -1,0 +1,540 @@
+use super::{Band, Book, Bookmark, Page, band_height};
+use crate::{
+    i18n::Language,
+    render,
+    source::{Plan, Ticket, Worker},
+};
+use eframe::egui::{self, Align2, Color32, FontId, Rect, TextureHandle, vec2};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+};
+
+pub struct Reader {
+    pub book: Book,
+    pub chapter: usize,
+    pages: Vec<Page>,
+    // Cumulative heights in units of the reading width.
+    starts: Vec<f64>,
+    textures: HashMap<Band, TextureHandle>,
+    pending: Option<Band>,
+    anchor: (usize, f32),
+    width: f32,
+    fixed_width_px: Option<f32>,
+    canvas: Option<(Rect, egui::LayerId)>,
+    offset_x: f32,
+    pub info: bool,
+    restore: Option<Bookmark>,
+}
+
+impl Reader {
+    pub fn new(book: Book, restore: Option<Bookmark>) -> Self {
+        let chapter = restore
+            .as_ref()
+            .and_then(|b| {
+                book.chapters
+                    .iter()
+                    .position(|p| *p == book.root.join(&b.chapter))
+            })
+            .unwrap_or(0);
+        Self {
+            book,
+            chapter,
+            pages: vec![],
+            starts: vec![],
+            textures: HashMap::new(),
+            pending: None,
+            anchor: (0, 0.),
+            width: 0.,
+            fixed_width_px: None,
+            canvas: None,
+            offset_x: 0.,
+            info: false,
+            restore,
+        }
+    }
+    pub fn change(&mut self, index: usize) -> Plan {
+        self.chapter = index;
+        self.pages.clear();
+        self.canvas = None;
+        self.textures.clear();
+        self.pending = None;
+        self.width = 0.;
+        self.anchor = (0, 0.);
+        Plan::Chapter(self.book.chapters[index].clone())
+    }
+    pub fn install(&mut self, pages: Vec<Page>) {
+        self.starts = vec![0.];
+        for page in &pages {
+            self.starts.push(
+                self.starts.last().unwrap() + f64::from(page.size[1]) / f64::from(page.size[0]),
+            );
+        }
+        if let Some(b) = self
+            .restore
+            .take()
+            .filter(|b| self.book.root.join(&b.chapter) == self.book.chapters[self.chapter])
+            && let Some(i) = pages
+                .iter()
+                .position(|p| p.path.file_name() == Some(b.page.as_os_str()))
+        {
+            self.anchor = (i, b.fraction.clamp(0., 1.));
+        }
+        self.pages = pages;
+    }
+    pub fn bookmark(&self) -> Option<Bookmark> {
+        let page = self.pages.get(self.anchor.0)?;
+        Some(Bookmark {
+            root: self.book.root.clone(),
+            chapter: self.book.chapters[self.chapter]
+                .strip_prefix(&self.book.root)
+                .ok()?
+                .into(),
+            page: PathBuf::from(page.path.file_name()?),
+            fraction: self.anchor.1,
+        })
+    }
+    pub fn receive(
+        &mut self,
+        ctx: &egui::Context,
+        band: Band,
+        result: anyhow::Result<image::RgbaImage>,
+    ) {
+        self.pending = None;
+        match result {
+            Ok(img) => {
+                self.textures
+                    .insert(band, render::texture(ctx, "comic page band", &img));
+            }
+            Err(err) => self.pages[band.page].error = Some(err.to_string()),
+        }
+    }
+    pub fn controls(&self, ui: &mut egui::Ui, lang: Language) -> Option<usize> {
+        let mut selected = self.chapter;
+        let label = |i: usize| {
+            self.book.chapters[i]
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+        };
+        if ui
+            .add_enabled(
+                selected > 0,
+                egui::Button::new(lang.text("上一话", "Previous")),
+            )
+            .clicked()
+        {
+            selected -= 1;
+        }
+        egui::ComboBox::from_id_salt("comic chapters")
+            .selected_text(label(selected))
+            .show_ui(ui, |ui| {
+                for i in 0..self.book.chapters.len() {
+                    ui.selectable_value(&mut selected, i, label(i));
+                }
+            });
+        if ui
+            .add_enabled(
+                selected + 1 < self.book.chapters.len(),
+                egui::Button::new(lang.text("下一话", "Next")),
+            )
+            .clicked()
+        {
+            selected += 1;
+        }
+        (selected != self.chapter).then_some(selected)
+    }
+    pub fn fit(&mut self) {
+        self.fixed_width_px = None;
+    }
+    pub fn actual_size(&mut self) {
+        if let Some(page) = self.pages.get(self.anchor.0) {
+            self.fixed_width_px = Some(page.size[0] as f32);
+        }
+    }
+    pub fn zoom(&mut self, factor: f32, pixels_per_point: f32) {
+        if self.width > 0. {
+            self.fixed_width_px = Some((self.width * pixels_per_point * factor).clamp(1., 262144.));
+        }
+    }
+    pub fn scale(&self, pixels_per_point: f32) -> Option<f32> {
+        let page = self.pages.get(self.anchor.0)?;
+        Some(self.width * pixels_per_point / page.size[0] as f32)
+    }
+    pub fn details(&self, ui: &mut egui::Ui, lang: Language) {
+        if let Some(page) = self.pages.get(self.anchor.0) {
+            ui.heading(lang.text("当前图片", "Current page"));
+            ui.label(page.path.file_name().unwrap_or_default().to_string_lossy());
+            ui.label(format!("{} / {}", self.anchor.0 + 1, self.pages.len()));
+            ui.label(format!("{} × {} px", page.size[0], page.size[1]));
+        }
+    }
+    fn page_at(&self, y: f64) -> usize {
+        self.starts
+            .partition_point(|s| *s <= y)
+            .saturating_sub(1)
+            .min(self.pages.len() - 1)
+    }
+    // Route notched wheels before egui turns each notch into several scroll frames.
+    // Precision scrolling (including a two-finger swipe) keeps its native momentum.
+    pub fn route_wheel(&self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        let Some((rect, layer)) = self.canvas else {
+            return;
+        };
+        let mut pointer = ctx.input(|i| i.pointer.hover_pos());
+        for event in &mut input.events {
+            match event {
+                egui::Event::PointerMoved(pos) => pointer = Some(*pos),
+                egui::Event::PointerGone => pointer = None,
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Line,
+                    delta,
+                    modifiers,
+                } if !modifiers.alt
+                    && !modifiers.shift
+                    && delta.y != 0.
+                    && pointer
+                        .is_some_and(|p| rect.contains(p) && ctx.layer_id_at(p) == Some(layer)) =>
+                {
+                    *event = egui::Event::Zoom((delta.y * 40. / 140.).clamp(-1.2, 1.2).exp());
+                }
+                _ => {}
+            }
+        }
+    }
+    pub fn show(&mut self, ui: &mut egui::Ui, worker: &Worker, ticket: &mut Ticket) {
+        if self.pages.is_empty() {
+            return;
+        }
+        ui.spacing_mut().scroll.floating = true;
+        let rect = ui.available_rect_before_wrap();
+        self.canvas = Some((rect, ui.layer_id()));
+        let available = rect.width().max(1.);
+        let gesture = ui
+            .input(|i| {
+                let factor = i.zoom_delta();
+                i.pointer
+                    .hover_pos()
+                    .filter(|_| factor != 1.)
+                    .map(|p| (p, factor))
+            })
+            .filter(|_| ui.rect_contains_pointer(rect));
+        if let Some((_, factor)) = gesture {
+            self.zoom(factor, ui.ctx().pixels_per_point());
+        }
+        let width = self
+            .fixed_width_px
+            .map_or(available, |px| px / ui.ctx().pixels_per_point());
+        let w = f64::from(width);
+        let total = (self.starts.last().unwrap() * w) as f32;
+        let bottom = (total - ui.available_height()).max(0.);
+        let mut area = egui::ScrollArea::new([width > available, true])
+            .id_salt(("comic", &self.book.root, self.chapter))
+            .auto_shrink([false; 2]);
+        if width != self.width {
+            let (i, f) = self.anchor;
+            let y = self.starts[i] + (self.starts[i + 1] - self.starts[i]) * f64::from(f);
+            let mut top = (y * w) as f32;
+            let mut left = ((width - available) * 0.5).max(0.);
+            if let Some((pos, _)) = gesture
+                && self.width > 0.
+            {
+                let focus = pos - rect.min;
+                let ratio = width / self.width;
+                top += focus.y * (ratio - 1.);
+                let old_margin = ((available - self.width) * 0.5).max(0.);
+                left = (self.offset_x + focus.x - old_margin) * ratio - focus.x;
+            }
+            area = area
+                .vertical_scroll_offset(top.clamp(0., bottom))
+                .horizontal_scroll_offset(left.clamp(0., (width - available).max(0.)));
+            self.width = width;
+        }
+        let out = area.show_viewport(ui, |ui, viewport| {
+            let origin = ui.min_rect().min + vec2(((available - width) * 0.5).max(0.), 0.);
+            ui.set_min_size(vec2(width, total));
+            let margin = viewport.height() * 0.5;
+            let low = (viewport.top() - margin).max(0.);
+            let high = (viewport.bottom() + margin).min(total);
+            let mut keep = HashSet::new();
+            let mut next = None;
+            let mut priority = f32::INFINITY;
+            for i in self.page_at(f64::from(low) / w)..=self.page_at(f64::from(high) / w) {
+                let page = &self.pages[i];
+                let top = (self.starts[i] * w) as f32;
+                let end = (self.starts[i + 1] * w) as f32;
+                if let Some(err) = &page.error {
+                    let y = top.max(viewport.top());
+                    if y < end {
+                        ui.painter().text(
+                            origin + vec2(8., y + 4.),
+                            Align2::LEFT_TOP,
+                            format!(
+                                "{} · {}",
+                                page.path.file_name().unwrap_or_default().to_string_lossy(),
+                                err
+                            ),
+                            FontId::proportional(14.),
+                            Color32::GRAY,
+                        );
+                    }
+                    continue;
+                }
+                let [pw, ph] = page.size;
+                let step = band_height(pw);
+                let scale = w / f64::from(pw);
+                let band_at = |y: f32| {
+                    ((f64::from(y - top).max(0.) / scale) as u32 / step).min((ph - 1) / step)
+                };
+                for index in band_at(low)..=band_at(high) {
+                    let band = Band { page: i, index };
+                    keep.insert(band);
+                    let y = index * step;
+                    let y2 = y.saturating_add(step).min(ph);
+                    let start = top + (f64::from(y) * scale) as f32;
+                    let stop = if y2 == ph {
+                        end
+                    } else {
+                        top + (f64::from(y2) * scale) as f32
+                    };
+                    if let Some(texture) = self.textures.get(&band) {
+                        let rect = Rect::from_min_max(
+                            origin + vec2(0., start),
+                            origin + vec2(width, stop),
+                        );
+                        render::paint_texture(ui.painter(), texture, rect);
+                    } else {
+                        let dist = (start - viewport.bottom())
+                            .max(viewport.top() - stop)
+                            .max(0.);
+                        if dist < priority {
+                            priority = dist;
+                            next = Some(band);
+                        }
+                    }
+                }
+            }
+            self.textures.retain(|k, _| keep.contains(k));
+            if self.pending.is_none()
+                && let Some(band) = next
+            {
+                let page = &self.pages[band.page];
+                *ticket = worker.plan(Plan::Band(band, page.path.clone(), page.size));
+                self.pending = Some(band);
+            }
+        });
+        self.offset_x = out.state.offset.x;
+        let at = f64::from(out.state.offset.y.clamp(0., bottom)) / w;
+        let i = self.page_at(at);
+        self.anchor = (
+            i,
+            ((at - self.starts[i]) / (self.starts[i + 1] - self.starts[i])).clamp(0., 1.) as f32,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::comic::Session;
+
+    #[test]
+    fn resume_after_relaunch_and_resize_and_keep_manual_bookmark() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path().join("漫画");
+        let chapter = root.join("第2话");
+        std::fs::create_dir_all(&chapter)?;
+        let first = root.join("第1话");
+        std::fs::create_dir_all(&first)?;
+        image::RgbImage::new(2, 2).save(first.join("cover.png"))?;
+        let sample = image::RgbImage::new(16, 10000);
+        for file in ["1.png", "2.png"] {
+            sample.save(chapter.join(file))?;
+        }
+        let book = Book::scan(&root, &|| false)?.unwrap();
+        let bookmark = Bookmark {
+            root: book.root.clone(),
+            chapter: "第2话".into(),
+            page: "2.png".into(),
+            fraction: 0.37,
+        };
+        let file = tmp.path().join("state/session.toml");
+        let mut session = Session::default();
+        session.record(bookmark.clone());
+        session.save(&file)?;
+        let mut session = Session::load(&file)?;
+        let root = session.active.as_ref().unwrap();
+        let book = Book::scan(root, &|| false)?.unwrap();
+        let mut reader = Reader::new(book, session.bookmark(root).cloned());
+        assert_eq!(reader.chapter, 1);
+        sample.save(chapter.join("0.png"))?;
+        reader.install(crate::comic::pages(&chapter, || false)?);
+        let ctx = egui::Context::default();
+        let worker = Worker::new(ctx.clone());
+        let mut ticket = Ticket::default();
+        for (step, width) in [400., 650., 650., 650., 650., 650.].into_iter().enumerate() {
+            let expected = match step {
+                2 => {
+                    reader.actual_size();
+                    Some(1.)
+                }
+                3 => {
+                    reader.zoom(1.25, ctx.pixels_per_point());
+                    Some(1.25)
+                }
+                4 => {
+                    reader.zoom(0.8, ctx.pixels_per_point());
+                    Some(1.)
+                }
+                5 => {
+                    reader.fit();
+                    None
+                }
+                _ => None,
+            };
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 600.))),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| reader.show(ui, &worker, &mut ticket));
+            });
+            if let Some(expected) = expected {
+                assert_eq!(reader.scale(ctx.pixels_per_point()), Some(expected));
+            } else {
+                assert!(reader.width > width - 32.);
+            }
+            let current = reader.bookmark().unwrap();
+            assert_eq!(current.page, bookmark.page);
+            assert!((current.fraction - bookmark.fraction).abs() < 0.0001);
+        }
+        assert!(!session.close(&tmp.path().join("unrelated")));
+        assert!(session.close(&bookmark.root));
+        session.save(&file)?;
+        let closed = Session::load(&file)?;
+        assert!(closed.active.is_none());
+        assert_eq!(closed.bookmark(&bookmark.root), Some(&bookmark));
+        Ok(())
+    }
+
+    #[test]
+    fn wheel_zooms_at_pointer_and_precision_scroll_reads() {
+        let ctx = egui::Context::default();
+        let worker = Worker::new(ctx.clone());
+        let mut ticket = Ticket::default();
+        let mut reader = Reader::new(
+            Book {
+                root: "comic".into(),
+                chapters: vec!["chapter".into()],
+            },
+            None,
+        );
+        reader.install(vec![Page {
+            path: "page.png".into(),
+            size: [100, 2000],
+            error: None,
+        }]);
+        let pos = egui::pos2(142., 150.);
+        let frame = |reader: &mut Reader, events: Vec<egui::Event>, ticket: &mut Ticket| {
+            let mut input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(400., 400.))),
+                events,
+                ..Default::default()
+            };
+            reader.route_wheel(&ctx, &mut input);
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| reader.show(ui, &worker, ticket));
+            });
+        };
+        let wheel = |unit, dy, modifiers| egui::Event::MouseWheel {
+            unit,
+            delta: vec2(0., dy),
+            modifiers,
+        };
+        let none = egui::Modifiers::NONE;
+        frame(
+            &mut reader,
+            vec![egui::Event::PointerMoved(pos)],
+            &mut ticket,
+        );
+        let width = reader.width;
+        let focus = pos - reader.canvas.unwrap().0.min;
+        frame(
+            &mut reader,
+            vec![wheel(egui::MouseWheelUnit::Line, 1., none)],
+            &mut ticket,
+        );
+        assert!(reader.width > width);
+        let ratio = reader.width / width;
+        assert!((reader.offset_x - focus.x * (ratio - 1.)).abs() < 1.);
+        assert!((reader.anchor.1 * 20. * reader.width - focus.y * (ratio - 1.)).abs() < 1.);
+        frame(
+            &mut reader,
+            vec![wheel(egui::MouseWheelUnit::Line, -1., none)],
+            &mut ticket,
+        );
+        assert!((reader.width - width).abs() < 0.01);
+        for (unit, mods) in [
+            (egui::MouseWheelUnit::Point, none),
+            (egui::MouseWheelUnit::Line, egui::Modifiers::ALT),
+        ] {
+            let before = reader.anchor.1;
+            frame(&mut reader, vec![wheel(unit, -3., mods)], &mut ticket);
+            assert!((reader.width - width).abs() < 0.01);
+            assert!(reader.anchor.1 > before);
+        }
+    }
+
+    #[test]
+    fn adjacent_pages_paint_to_shared_edge_at_same_width() {
+        let ctx = egui::Context::default();
+        let worker = Worker::new(ctx.clone());
+        let mut ticket = Ticket::default();
+        let dir = PathBuf::from("chapter");
+        let mut reader = Reader::new(
+            Book {
+                root: dir.clone(),
+                chapters: vec![dir.clone()],
+            },
+            None,
+        );
+        reader.install(
+            [[15, 5], [30, 12]]
+                .map(|size| Page {
+                    path: dir.join("page"),
+                    size,
+                    error: None,
+                })
+                .into(),
+        );
+        let mut ids = Vec::new();
+        for page in 0..2 {
+            let key = Band { page, index: 0 };
+            reader.receive(&ctx, key, Ok(image::RgbaImage::new(2, 2)));
+            ids.push(reader.textures[&key].id());
+        }
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(400., 600.))),
+            ..Default::default()
+        };
+        let out = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| reader.show(ui, &worker, &mut ticket));
+        });
+        let rects: Vec<_> = out
+            .shapes
+            .iter()
+            .filter_map(|s| {
+                if let egui::Shape::Mesh(m) = &s.shape
+                    && ids.contains(&m.texture_id)
+                {
+                    Some(m.calc_bounds())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(rects.len(), 2);
+        assert_eq!(rects[0].bottom(), rects[1].top());
+        assert_eq!(rects[0].x_range(), rects[1].x_range());
+    }
+}

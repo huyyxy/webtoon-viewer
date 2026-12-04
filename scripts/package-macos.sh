@@ -20,7 +20,7 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
-app="$stage/BitPath Viewer.app"
+app="$stage/Webtoon Viewer.app"
 contents="$app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources" "$dist" "$volume"
 cp assets/bitpath.icns "$contents/Resources/bitpath.icns"
@@ -28,17 +28,17 @@ cp assets/bitpath.icns "$contents/Resources/bitpath.icns"
 export MACOSX_DEPLOYMENT_TARGET=11.0
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
 cargo build --release --locked --target "$target"
-cp "$CARGO_TARGET_DIR/$target/release/bitpath-viewer" "$contents/MacOS/bitpath-viewer"
+cp "$CARGO_TARGET_DIR/$target/release/webtoon-viewer" "$contents/MacOS/webtoon-viewer"
 cat > "$contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
-  <key>CFBundleExecutable</key><string>bitpath-viewer</string>
-  <key>CFBundleIdentifier</key><string>ai.bitroc.bitpath-viewer</string>
+  <key>CFBundleExecutable</key><string>webtoon-viewer</string>
+  <key>CFBundleIdentifier</key><string>ai.bitroc.webtoon-viewer</string>
   <key>CFBundleIconFile</key><string>bitpath.icns</string>
-  <key>CFBundleName</key><string>BitPath Viewer</string>
+  <key>CFBundleName</key><string>Webtoon Viewer</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>$version</string>
@@ -50,7 +50,7 @@ PLIST
 
 python3 scripts/package-deps.py macos "$target" "$contents/Frameworks" "$contents/Resources/Licenses"
 # All OpenSlide dependencies are contained inside the upstream universal dylib.
-for mach in "$contents/MacOS/bitpath-viewer" "$contents/Frameworks/libopenslide.1.dylib"; do
+for mach in "$contents/MacOS/webtoon-viewer" "$contents/Frameworks/libopenslide.1.dylib"; do
   deps=$(otool -arch "$(uname -m)" -L "$mach" | awk 'NR > 1 { print $1 }')
   while IFS= read -r dependency; do
     case "$dependency" in
@@ -66,18 +66,21 @@ if [ "$identity" != "-" ]; then sign_args+=(--timestamp --options runtime); fi
 codesign "${sign_args[@]}" "$contents/Frameworks/libopenslide.1.dylib"
 codesign "${sign_args[@]}" "$app"
 codesign --verify --deep --strict "$app"
-ln -s /Applications "$stage/Applications"
-cp assets/bitpath.icns "$stage/.VolumeIcon.icns"
-dmg="$dist/BitPath-Viewer-$version-$target.dmg"
-writable="$work/writable.dmg"
-hdiutil create -volname "BitPath Viewer" -srcfolder "$stage" -format UDRW "$writable"
-hdiutil attach -nobrowse -mountpoint "$volume" "$writable"
-mounted=true
-SetFile -a C "$volume"
-hdiutil detach "$volume"
-mounted=false
-hdiutil convert -ov "$writable" -format UDZO -o "$dmg"
-installed="$dist/BitPath Viewer.app"
+if [[ "${1:-}" != "--app-only" ]]; then
+  ln -s /Applications "$stage/Applications"
+  cp assets/bitpath.icns "$stage/.VolumeIcon.icns"
+  dmg="$dist/Webtoon-Viewer-$version-$target.dmg"
+  writable="$work/writable.dmg"
+  hdiutil create -volname "Webtoon Viewer" -srcfolder "$stage" -format UDRW "$writable"
+  hdiutil attach -nobrowse -mountpoint "$volume" "$writable"
+  mounted=true
+  SetFile -a C "$volume"
+  hdiutil detach "$volume"
+  mounted=false
+  hdiutil convert -ov "$writable" -format UDZO -o "$dmg"
+  echo "$dmg"
+fi
+installed="$dist/Webtoon Viewer.app"
 if [ -e "$installed" ]; then
   backup="$stage/previous.app"
   mv "$installed" "$backup"
@@ -85,4 +88,4 @@ if [ -e "$installed" ]; then
 else
   mv "$app" "$installed"
 fi
-echo "$dmg"
+echo "$installed"

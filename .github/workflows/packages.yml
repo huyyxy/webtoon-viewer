@@ -55,7 +55,7 @@ jobs:
           mountPoint=$(mktemp -d)
           hdiutil attach -readonly -nobrowse -mountpoint "$mountPoint" "$dmg"
           trap 'hdiutil detach "$mountPoint"; rmdir "$mountPoint"' EXIT
-          python scripts/smoke.py "$mountPoint/BitPath Viewer.app/Contents/MacOS/bitpath-viewer" smoke-fixtures
+          python scripts/smoke.py "$mountPoint/Webtoon Viewer.app/Contents/MacOS/webtoon-viewer" smoke-fixtures
       - name: Package and smoke-test Windows
         if: runner.os == 'Windows'
         shell: pwsh
@@ -64,14 +64,14 @@ jobs:
           $nsis = Join-Path ${env:ProgramFiles(x86)} "NSIS\makensis.exe"
           ./scripts/package-windows.ps1 -MakeNsis $nsis
           $installer = Get-ChildItem "dist/*-Setup.exe" | Select-Object -First 1
-          $installDir = Join-Path $env:RUNNER_TEMP "BitPath Viewer"
+          $installDir = Join-Path $env:RUNNER_TEMP "Webtoon Viewer"
           $result = Start-Process -FilePath $installer.FullName -ArgumentList "/S /D=$installDir" -Wait -PassThru
           if ($result.ExitCode -ne 0) { throw "Installation failed ($($result.ExitCode))" }
-          python scripts/smoke.py (Join-Path $installDir "bitpath-viewer.exe") smoke-fixtures
+          python scripts/smoke.py (Join-Path $installDir "webtoon-viewer.exe") smoke-fixtures
           if ($LASTEXITCODE -ne 0) { throw "Installed viewer smoke test failed ($LASTEXITCODE)" }
       - uses: actions/upload-artifact@v4
         with:
-          name: BitPath-Viewer-${{ matrix.os }}
+          name: Webtoon-Viewer-${{ matrix.os }}
           path: |
             dist/*.dmg
             dist/*-Setup.exe
@@ -85,7 +85,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          pattern: BitPath-Viewer-*
+          pattern: Webtoon-Viewer-*
           merge-multiple: true
           path: installers
       - name: Bundle tested installers with the download site

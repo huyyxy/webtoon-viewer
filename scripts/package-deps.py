@@ -95,7 +95,7 @@ def stage_rust(target, notices):
                 pending.append(dep["pkg"])
                 visited.add(dep["pkg"])
 
-    lines = ["BitPath Viewer — third-party components", "", f"Target: {target}", "", "Rust crates and bundled native build inputs", ""]
+    lines = ["Webtoon Viewer — third-party components", "", f"Target: {target}", "", "Rust crates and bundled native build inputs", ""]
     for pkg in sorted((packages[pkg] for pkg in visited - {root}), key=lambda pkg: (pkg["name"], pkg["version"])):
         label = f"{pkg['name']}-{pkg['version']}"
         lines.append(f"{label} | {pkg['license'] or 'See upstream notices'} | {pkg['repository'] or pkg['homepage'] or 'https://crates.io/crates/' + pkg['name']}")
@@ -121,7 +121,7 @@ def main():
     args = parser.parse_args()
     for path in (args.library_dir, args.notices):
         path.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(ROOT / "LICENSE", args.notices / "BitPath-Viewer-LICENSE.txt")
+    shutil.copyfile(ROOT / "LICENSE", args.notices / "Webtoon-Viewer-LICENSE.txt")
     stage_native(args.platform, args.library_dir, args.notices)
     stage_rust(args.target, args.notices)
     shutil.copyfile(ROOT / "assets" / "OFL-NotoSansCJK.txt", args.notices / "OFL-NotoSansCJK.txt")

@@ -442,33 +442,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
-name = "bitpath-viewer"
-version = "0.2.0"
-dependencies = [
- "anyhow",
- "bytemuck",
- "byteorder",
- "dicom-core",
- "dicom-dictionary-std",
- "dicom-encoding",
- "dicom-object",
- "dicom-pixeldata",
- "dicom-transfer-syntax-registry",
- "eframe",
- "embed-resource",
- "image",
- "jpeg2k",
- "kamadak-exif",
- "lcms2",
- "libloading",
- "png",
- "rfd",
- "tiff",
- "walkdir",
- "wgpu",
-]
-
-[[package]]
 name = "bitstream-io"
 version = "4.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4320,6 +4293,36 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "url",
  "web-sys",
+]
+
+[[package]]
+name = "webtoon-viewer"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "byteorder",
+ "dicom-core",
+ "dicom-dictionary-std",
+ "dicom-encoding",
+ "dicom-object",
+ "dicom-pixeldata",
+ "dicom-transfer-syntax-registry",
+ "eframe",
+ "embed-resource",
+ "image",
+ "jpeg2k",
+ "kamadak-exif",
+ "lcms2",
+ "libloading",
+ "png",
+ "rfd",
+ "serde",
+ "tempfile",
+ "tiff",
+ "toml",
+ "walkdir",
+ "wgpu",
 ]
 
 [[package]]

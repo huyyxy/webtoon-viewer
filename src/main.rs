@@ -4,6 +4,7 @@
 )]
 
 mod app;
+mod comic;
 mod dicom;
 mod i18n;
 mod navigator;
@@ -22,7 +23,7 @@ fn main() -> anyhow::Result<()> {
     if first.as_deref().is_some_and(|arg| arg == "--inspect") {
         let path = args
             .next()
-            .ok_or_else(|| anyhow::anyhow!("用法：bitpath-viewer --inspect <路径>"))?;
+            .ok_or_else(|| anyhow::anyhow!("用法：webtoon-viewer --inspect <路径>"))?;
         return source::inspect(&PathBuf::from(path));
     }
 
@@ -62,7 +63,7 @@ fn main() -> anyhow::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "BitPath Viewer",
+        "Webtoon Viewer",
         native,
         Box::new(move |cc| Ok(Box::new(app::Viewer::new(cc, first.map(PathBuf::from))))),
     )

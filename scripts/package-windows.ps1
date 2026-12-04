@@ -3,7 +3,7 @@ param([string]$MakeNsis = "makensis.exe")
 $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $true
 Push-Location (Split-Path $PSScriptRoot)
-$Payload = Join-Path ([System.IO.Path]::GetTempPath()) ("bitpath-viewer-" + [guid]::NewGuid().ToString("N"))
+$Payload = Join-Path ([System.IO.Path]::GetTempPath()) ("webtoon-viewer-" + [guid]::NewGuid().ToString("N"))
 $PreviousFlags = $env:RUSTFLAGS
 $PreviousTargetDir = $env:CARGO_TARGET_DIR
 $PreviousToolchain = $env:CMAKE_TOOLCHAIN_FILE
@@ -17,11 +17,11 @@ try {
     cargo build --release --locked --target $Target
     if ($LASTEXITCODE -ne 0) { throw "cargo build failed ($LASTEXITCODE)" }
     New-Item -ItemType Directory $Payload | Out-Null
-    Copy-Item (Join-Path $env:CARGO_TARGET_DIR "$Target/release/bitpath-viewer.exe") $Payload
+    Copy-Item (Join-Path $env:CARGO_TARGET_DIR "$Target/release/webtoon-viewer.exe") $Payload
     Copy-Item "assets/bitpath.ico" $Payload
     python scripts/package-deps.py windows $Target $Payload (Join-Path $Payload "Licenses")
     if ($LASTEXITCODE -ne 0) { throw "Dependency staging failed ($LASTEXITCODE)" }
-    $Output = Join-Path $Dist "BitPath-Viewer-$Version-$Target-Setup.exe"
+    $Output = Join-Path $Dist "Webtoon-Viewer-$Version-$Target-Setup.exe"
     & $MakeNsis "/WX" "/DPAYLOAD=$Payload" "/DOUTFILE=$Output" "/DVERSION=$Version" "scripts/installer.nsi"
     if ($LASTEXITCODE -ne 0) { throw "NSIS failed ($LASTEXITCODE)" }
     Write-Output $Output

@@ -1,4 +1,4 @@
-use crate::i18n::Text;
+use crate::{comic, i18n::Text};
 use crate::{dicom, wsi};
 use anyhow::{Context, Result, bail};
 use eframe::egui;
@@ -30,6 +30,8 @@ impl Selection {
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum Plan {
+    Chapter(PathBuf),
+    Band(comic::Band, PathBuf, [u32; 2]),
     Tiles(Vec<wsi::Tile>),
     Frame {
         selection: Selection,
@@ -40,13 +42,22 @@ pub enum Plan {
     Idle,
 }
 
+#[derive(Copy, Clone, Default, PartialEq)]
+pub enum FolderMode {
+    #[default]
+    Auto,
+    Comic,
+    Dicom,
+}
+
 enum Document {
+    Comic(comic::Book),
     Raster(crate::raster::Raster),
     Slide(wsi::Slide),
     Exam(Arc<dicom::Catalog>),
 }
 
-fn open_document(path: &Path, cancelled: impl Fn() -> bool) -> Result<Document> {
+fn open_document(path: &Path, mode: FolderMode, cancelled: impl Fn() -> bool) -> Result<Document> {
     let metadata = path.metadata().with_context(|| {
         Text::pair(
             format!("无法访问 {}", path.display()),
@@ -54,7 +65,29 @@ fn open_document(path: &Path, cancelled: impl Fn() -> bool) -> Result<Document> 
         )
     })?;
     if metadata.is_dir() {
-        return Ok(Document::Exam(Arc::new(dicom::catalog(path, cancelled)?)));
+        if mode != FolderMode::Comic {
+            match dicom::catalog(path, &cancelled) {
+                Ok(exam) => return Ok(Document::Exam(Arc::new(exam))),
+                Err(error) if mode == FolderMode::Auto && error.is::<dicom::NoDicomImages>() => {
+                    if !cancelled()
+                        && let Some(book) = comic::Book::scan(path, &cancelled)?
+                    {
+                        return Ok(Document::Comic(book));
+                    }
+                    return Err(error).context(Text::pair(
+                        "目录中未找到可打开的 DICOM 影像或漫画页",
+                        "No readable DICOM images or comic pages in this folder",
+                    ));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        return comic::Book::scan(path, &cancelled)?
+            .map(Document::Comic)
+            .context(Text::pair(
+                "未找到 PNG、JPEG 或 WebP 漫画页",
+                "No PNG, JPEG or WebP comic pages found",
+            ));
     }
     if !metadata.is_file() {
         bail!(Text::pair(
@@ -84,13 +117,16 @@ fn open_document(path: &Path, cancelled: impl Fn() -> bool) -> Result<Document> 
         })
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Ticket {
     pub source: u64,
     pub view: u64,
 }
 
 pub enum Event {
+    Comic(comic::Book),
+    Pages(Vec<comic::Page>),
+    Band(comic::Band, Result<RgbaImage>),
     Raster(crate::raster::Raster),
     Slide(wsi::Info),
     Exam(Arc<dicom::Catalog>),
@@ -105,6 +141,7 @@ pub enum Event {
 }
 
 struct Pending {
+    mode: FolderMode,
     ticket: Ticket,
     path: Option<PathBuf>,
     plan: Option<Plan>,
@@ -125,6 +162,7 @@ impl Worker {
     pub fn new(ctx: egui::Context) -> Self {
         let inbox = Arc::new(Inbox {
             latest: Mutex::new(Pending {
+                mode: FolderMode::Auto,
                 ticket: Ticket::default(),
                 path: None,
                 plan: None,
@@ -138,8 +176,9 @@ impl Worker {
         Self { inbox, events }
     }
 
-    pub fn set_source(&self, path: Option<PathBuf>) -> Ticket {
+    pub fn open(&self, path: Option<PathBuf>, mode: FolderMode) -> Ticket {
         let mut pending = self.inbox.latest.lock().unwrap();
+        pending.mode = mode;
         pending.ticket.source += 1;
         pending.ticket.view = 0;
         pending.path = path;
@@ -165,11 +204,12 @@ impl Drop for Worker {
 }
 
 fn run(inbox: &Inbox, tx: &mpsc::SyncSender<(Ticket, Event)>, ctx: &egui::Context) {
+    let mut decoder = comic::Decoder::default();
     let mut current_source = 0;
     let mut doc = None;
     let mut frames = FrameCache::default();
     loop {
-        let (ticket, path, plan) = {
+        let (ticket, mode, path, plan) = {
             let pending = inbox.latest.lock().unwrap();
             let mut pending = inbox
                 .ready
@@ -180,7 +220,12 @@ fn run(inbox: &Inbox, tx: &mpsc::SyncSender<(Ticket, Event)>, ctx: &egui::Contex
             if pending.stopped {
                 break;
             }
-            (pending.ticket, pending.path.take(), pending.plan.take())
+            (
+                pending.ticket,
+                pending.mode,
+                pending.path.take(),
+                pending.plan.take(),
+            )
         };
         let cancelled = |view: bool| {
             let active = inbox.latest.lock().unwrap();
@@ -199,17 +244,19 @@ fn run(inbox: &Inbox, tx: &mpsc::SyncSender<(Ticket, Event)>, ctx: &egui::Contex
         };
         if ticket.source != current_source {
             current_source = ticket.source;
+            decoder = comic::Decoder::default();
             doc = None;
             frames = FrameCache::default();
         }
         if let Some(path) = path {
-            match open_document(&path, || cancelled(false)) {
+            match open_document(&path, mode, || cancelled(false)) {
                 Ok(Document::Slide(mut slide)) => {
                     send(Event::Slide(slide.info.clone()), false);
                     let preview = slide.preview(|| cancelled(false));
                     send(Event::Preview(preview), false);
                     doc = Some(Document::Slide(slide));
                 }
+                Ok(Document::Comic(book)) => send(Event::Comic(book), false),
                 Ok(Document::Raster(image)) => send(Event::Raster(image), false),
                 Ok(Document::Exam(exam)) => {
                     send(Event::Exam(exam.clone()), false);
@@ -222,6 +269,16 @@ fn run(inbox: &Inbox, tx: &mpsc::SyncSender<(Ticket, Event)>, ctx: &egui::Contex
             continue;
         }
         match (doc.as_mut(), plan) {
+            (_, Some(Plan::Chapter(path))) => {
+                decoder = comic::Decoder::default();
+                match comic::pages(&path, || cancelled(true)) {
+                    Ok(pages) => send(Event::Pages(pages), true),
+                    Err(e) => send(Event::Failure(e), true),
+                }
+            }
+            (_, Some(Plan::Band(key, path, size))) => {
+                send(Event::Band(key, decoder.band(&path, size, key.index)), true)
+            }
             (Some(Document::Slide(slide)), Some(Plan::Tiles(tiles))) => {
                 for tile in tiles {
                     if cancelled(true) {
@@ -337,7 +394,8 @@ impl FrameCache {
 /// Terminal smoke test uses the same readers as the desktop UI.
 pub fn inspect(path: &Path) -> Result<()> {
     let started = std::time::Instant::now();
-    match open_document(path, || false)? {
+    match open_document(path, FolderMode::Dicom, || false)? {
+        Document::Comic(_) => unreachable!(),
         Document::Slide(mut slide) => {
             let info = slide.info.clone();
             let base = info.levels[0];
@@ -455,13 +513,85 @@ mod worker_tests {
     use std::time::Duration;
 
     #[test]
+    fn mixed_folder_prefers_nested_extensionless_dicom() -> Result<()> {
+        use dicom_core::{DataElement, PrimitiveValue, VR};
+        use dicom_dictionary_std::{tags, uids};
+        use dicom_object::{FileMetaTableBuilder, InMemDicomObject};
+
+        let folder = tempfile::tempdir()?;
+        image::RgbImage::new(2, 2).save(folder.path().join("1.png"))?;
+        let nested = folder.path().join("series");
+        std::fs::create_dir(&nested)?;
+        let obj = InMemDicomObject::from_element_iter([
+            DataElement::new(tags::ROWS, VR::US, PrimitiveValue::from(2u16)),
+            DataElement::new(tags::COLUMNS, VR::US, PrimitiveValue::from(2u16)),
+            DataElement::new(tags::STUDY_INSTANCE_UID, VR::UI, "2.25.1"),
+            DataElement::new(tags::SERIES_INSTANCE_UID, VR::UI, "2.25.2"),
+        ]);
+        obj.with_meta(
+            FileMetaTableBuilder::new()
+                .transfer_syntax(uids::EXPLICIT_VR_LITTLE_ENDIAN)
+                .media_storage_sop_class_uid(uids::CT_IMAGE_STORAGE)
+                .media_storage_sop_instance_uid("2.25.3"),
+        )?
+        .write_to_file(nested.join("0001"))?;
+        assert!(matches!(
+            open_document(folder.path(), FolderMode::Auto, || false)?,
+            Document::Exam(_)
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn comic_worker_opens_hundred_page_chapter_and_decodes_requested_band() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let chapter = tmp.path().join("第1话");
+        std::fs::create_dir(&chapter)?;
+        let image = image::RgbImage::from_pixel(2, 5, image::Rgb([21, 42, 84]));
+        for index in 1..=105 {
+            let ext = ["png", "jpg", "webp"][index % 3];
+            image.save(chapter.join(format!("{index}.{ext}")))?;
+        }
+        let worker = Worker::new(egui::Context::default());
+        let receive = |expected| -> Result<Event> {
+            let (ticket, event) = worker.events.recv_timeout(Duration::from_secs(10))?;
+            assert_eq!(ticket, expected);
+            Ok(event)
+        };
+        let ticket = worker.open(Some(tmp.path().into()), FolderMode::Auto);
+        let Event::Comic(book) = receive(ticket)? else {
+            panic!("expected book");
+        };
+        let ticket = worker.plan(Plan::Chapter(book.chapters[0].clone()));
+        let Event::Pages(pages) = receive(ticket)? else {
+            panic!("expected chapter");
+        };
+        assert_eq!(pages.len(), 105);
+        let page = &pages[104];
+        assert_eq!(page.path.file_name().unwrap(), "105.png");
+        let band = comic::Band {
+            page: 104,
+            index: 2,
+        };
+        let ticket = worker.plan(Plan::Band(band, page.path.clone(), page.size));
+        let Event::Band(key, result) = receive(ticket)? else {
+            panic!("expected page band");
+        };
+        assert_eq!(key, band);
+        let result = result?;
+        assert_eq!(result.dimensions(), (2, 1));
+        assert_eq!(result.get_pixel(0, 0).0, [21, 42, 84, 255]);
+        Ok(())
+    }
+
+    #[test]
     fn closing_invalidates_old_events_and_allows_reopening() {
         let worker = Worker::new(egui::Context::default());
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/bitpath.png");
-        let first = worker.set_source(Some(path.clone()));
-        let closed = worker.set_source(None);
+        let first = worker.open(Some(path.clone()), FolderMode::Auto);
+        let closed = worker.open(None, FolderMode::Auto);
         assert_ne!(closed.source, first.source);
-        let reopened = worker.set_source(Some(path));
+        let reopened = worker.open(Some(path), FolderMode::Auto);
         loop {
             let (ticket, event) = worker.events.recv_timeout(Duration::from_secs(5)).unwrap();
             if ticket.source == reopened.source {

@@ -1,10 +1,16 @@
-# BitPath Viewer
+# Webtoon Viewer
 
 [English](README.md) · **简体中文**
 
-BitPath Viewer 是一款适用于 macOS 和 Windows 的只读桌面影像查看器，支持全视野数字病理切片（WSI）、灰阶 DICOM 检查和常见图片。文件在本机解码和渲染，安装后可离线使用。
+Webtoon Viewer 是一款适用于 macOS 和 Windows 的只读桌面影像查看器，支持全视野数字病理切片（WSI）、灰阶 DICOM 检查和常见图片。文件在本机解码和渲染，安装后可离线使用。
 
-![BitPath Viewer 中文界面，画布显示组织切片 PNG 和光标处的像素值，右侧列出文件信息和掩膜显示选项](web/viewer.webp)
+## 条漫阅读
+
+点击 **打开文件夹**，选择整部漫画的目录（每个子目录是一话），或直接选择包含图片的单话目录。支持 PNG、JPG/JPEG 和 WebP。话和图片按文件名自然排序，图片等宽纵向排列，滚动即可连续阅读。普通鼠标滚轮以光标为中心缩放，按住 Option（Windows 为 Alt）滚动可上下阅读。触控板双指滑动可阅读，捏合可缩放。也可拖入目录或在启动时传入目录路径。
+
+退出后再次启动会恢复到上次那一话、那张图片中的位置。**关闭** 会取消自动打开，手动重开仍保留书签。**打开文件** 可查看单图。打开目录时优先扫描 DICOM，未找到 DICOM 影像时进入漫画阅读。
+
+![Webtoon Viewer 中文界面，画布显示组织切片 PNG 和光标处的像素值，右侧列出文件信息和掩膜显示选项](web/viewer.webp)
 
 ## 从源码运行
 
@@ -14,7 +20,7 @@ BitPath Viewer 是一款适用于 macOS 和 Windows 的只读桌面影像查看�
 cargo run --locked -- assets/bitpath.png
 ```
 
-运行 `cargo run --locked` 可打开空窗口，再将影像文件或 DICOM 检查目录拖到画布上。也可以在命令行调用同一套读取器，直接查看文件信息和像素值：
+运行 `cargo run --locked` 可启动阅读器。也可以在命令行调用同一套读取器，直接查看文件信息和像素值：
 
 ```sh
 cargo run --locked -- --inspect assets/bitpath.png
@@ -34,7 +40,7 @@ cargo run --locked -- --inspect assets/bitpath.png
 
 ## 代码入口
 
-可以从 [src/source.rs](src/source.rs) 开始读。桌面界面和 `--inspect` 共用这个入口。传入目录时，程序扫描 DICOM 检查；传入文件时，依次尝试切片、普通图片和 DICOM 读取器。
+可以从 [src/source.rs](src/source.rs) 开始读。桌面界面和 `--inspect` 共用这个入口。桌面入口可识别漫画目录，`--inspect` 对目录执行 DICOM 扫描；传入文件时，依次尝试切片、普通图片和 DICOM 读取器。
 
 | 要修改的功能 | 对应代码 |
 | --- | --- |
@@ -56,7 +62,7 @@ cargo test --locked
 
 ## 许可证
 
-BitPath Viewer 采用 [MIT 许可证](LICENSE)。随包分发的第三方组件各自遵循其许可证。
+Webtoon Viewer 采用 [MIT 许可证](LICENSE)。随包分发的第三方组件各自遵循其许可证。
 
 ### 第三方组件
 

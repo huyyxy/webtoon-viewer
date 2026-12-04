@@ -21,11 +21,11 @@ payload=$(mktemp -d)
 trap 'rm -rf "$payload"' EXIT
 mkdir -p "$PWD/dist"
 cargo build --release --locked --target "$target"
-cp "$CARGO_TARGET_DIR/$target/release/bitpath-viewer.exe" assets/bitpath.ico "$payload"
+cp "$CARGO_TARGET_DIR/$target/release/webtoon-viewer.exe" assets/bitpath.ico "$payload"
 python3 scripts/package-deps.py windows "$target" "$payload" "$payload/Licenses"
 mkdir -p "$payload/Licenses/LLVM-MinGW"
 cp "$BITPATH_LLVM_MINGW/LICENSE.TXT" "$payload/Licenses/LLVM-MinGW/LLVM-LICENSE.TXT"
 cp "$BITPATH_LLVM_MINGW"/x86_64-w64-mingw32/share/mingw32/COPYING* "$payload/Licenses/LLVM-MinGW"
-out="$PWD/dist/BitPath-Viewer-$version-$target-Setup.exe"
+out="$PWD/dist/Webtoon-Viewer-$version-$target-Setup.exe"
 "$makensis" -WX "-DPAYLOAD=$payload" "-DOUTFILE=$out" "-DVERSION=$version" scripts/installer.nsi
 echo "$out"

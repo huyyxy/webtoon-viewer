@@ -14,7 +14,8 @@ use eframe::egui::{
 };
 use std::{path::PathBuf, sync::Arc};
 
-use crate::navigator;
+use crate::{comic, navigator, source::FolderMode};
+use std::time::{Duration, Instant};
 
 struct SlideView {
     navigator: navigator::Navigator,
@@ -38,6 +39,7 @@ struct ExamView {
 }
 
 enum Content {
+    Comic(Box<comic::Reader>),
     Raster(Box<crate::raster::View>),
     Empty,
     Slide(Box<SlideView>),
@@ -46,6 +48,10 @@ enum Content {
 
 pub struct Viewer {
     worker: Worker,
+    session: comic::Session,
+    session_path: Option<PathBuf>,
+    save_after: Option<Instant>,
+    comic_open: bool,
     gpu: GrayGpu,
     ticket: Ticket,
     content: Content,
@@ -64,7 +70,16 @@ impl Viewer {
         let theme = ThemeMode::Night;
         theme::install_fonts(ctx);
         theme::apply_theme(ctx, theme);
+        let state = comic::location().and_then(|path| Ok((comic::Session::load(&path)?, path)));
+        let (session, session_path, state_error) = match state {
+            Ok((session, path)) => (session, Some(path), None),
+            Err(e) => (comic::Session::default(), comic::location().ok(), Some(e)),
+        };
         let mut app = Self {
+            session,
+            session_path,
+            save_after: None,
+            comic_open: false,
             worker: Worker::new(ctx.clone()),
             gpu: GrayGpu::new(
                 cc.wgpu_render_state
@@ -83,17 +98,49 @@ impl Viewer {
         };
         if let Some(path) = start {
             app.set_source(Some(path));
+        } else if let Some(path) = app.session.active.clone() {
+            app.open_source(Some(path), FolderMode::Comic);
+        }
+        if state_error.is_some() {
+            app.error = state_error;
         }
         app
     }
 
     fn set_source(&mut self, path: Option<PathBuf>) {
-        self.ticket = self.worker.set_source(path.clone());
+        self.open_source(path, FolderMode::Auto);
+    }
+
+    fn flush_session(&mut self) {
+        if self.save_after.is_none() {
+            return;
+        }
+        match self
+            .session_path
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("Missing session path"))
+            .and_then(|p| self.session.save(p))
+        {
+            Ok(()) => self.save_after = None,
+            Err(e) => {
+                self.error = Some(e.context(Text::pair(
+                    "阅读进度保存失败",
+                    "Could not save reading progress",
+                )));
+                self.save_after = Some(Instant::now() + Duration::from_secs(5));
+            }
+        }
+    }
+
+    fn open_source(&mut self, path: Option<PathBuf>, mode: FolderMode) {
+        self.error = None;
+        self.flush_session();
+        self.comic_open = mode == FolderMode::Comic;
+        self.ticket = self.worker.open(path.clone(), mode);
         self.content = Content::Empty;
         self.camera = Camera::default();
         self.loading = path.is_some();
         self.path = path;
-        self.error = None;
     }
 
     fn open_dialog(&mut self, folder: bool) {
@@ -108,7 +155,7 @@ impl Viewer {
         }
         let path = if folder {
             dialog
-                .set_title(lang.text("打开 DICOM 检查目录", "Open DICOM Study Folder"))
+                .set_title(lang.text("打开文件夹", "Open Folder"))
                 .pick_folder()
         } else {
             // Cocoa merges filters and has no unrestricted filter choice.
@@ -150,6 +197,25 @@ impl Viewer {
                 continue;
             }
             match event {
+                Event::Comic(book) => {
+                    self.path = Some(book.root.clone());
+                    let restored = self.session.bookmark(&book.root).cloned();
+                    let mut reader = comic::Reader::new(book, restored);
+                    self.ticket = self.worker.plan(reader.change(reader.chapter));
+                    self.comic_open = true;
+                    self.content = Content::Comic(Box::new(reader));
+                }
+                Event::Pages(pages) if ticket == self.ticket => {
+                    if let Content::Comic(reader) = &mut self.content {
+                        reader.install(pages);
+                    }
+                    self.loading = false;
+                }
+                Event::Band(key, image) if ticket == self.ticket => {
+                    if let Content::Comic(reader) = &mut self.content {
+                        reader.receive(ctx, key, image);
+                    }
+                }
                 Event::Raster(image) => {
                     self.content = Content::Raster(Box::new(crate::raster::View::new(image)));
                     self.loading = false;
@@ -315,6 +381,27 @@ impl Viewer {
         self.ticket = self.worker.plan(name.map_or(Plan::Idle, Plan::Associated));
     }
 
+    fn show_info(&self) -> bool {
+        match &self.content {
+            Content::Comic(r) => r.info,
+            _ => self.info,
+        }
+    }
+    fn fit_view(&mut self) {
+        if let Content::Comic(r) = &mut self.content {
+            r.fit();
+        } else {
+            self.camera.auto_fit = true;
+        }
+    }
+    fn zoom_view(&mut self, ctx: &Context, factor: f64) {
+        if let Content::Comic(r) = &mut self.content {
+            r.zoom(factor as f32, ctx.pixels_per_point());
+        } else {
+            self.camera
+                .scale_for_toolbar(factor, ctx.input(|i| i.content_rect()));
+        }
+    }
     fn toolbar(&mut self, ctx: &Context) -> bool {
         let mut actual_size = false;
         let lang = self.language;
@@ -342,9 +429,10 @@ impl Viewer {
                         false,
                         true,
                     )
-                    .on_hover_text(
-                        lang.text("扫描本地 DICOM 检查目录", "Open a folder of DICOM images"),
-                    )
+                    .on_hover_text(lang.text(
+                        "打开 DICOM 检查、漫画或单话目录",
+                        "Open a DICOM study, comic or chapter folder",
+                    ))
                     .clicked()
                     {
                         self.open_dialog(true);
@@ -360,6 +448,11 @@ impl Viewer {
                     .on_hover_text(lang.text("关闭当前影像", "Close current image"))
                     .clicked()
                     {
+                        if self.comic_open
+                            && self.path.as_deref().is_some_and(|p| self.session.close(p))
+                        {
+                            self.save_after = Some(Instant::now());
+                        }
                         self.set_source(None);
                     }
                     ui.add_space(4.0);
@@ -376,12 +469,13 @@ impl Viewer {
                     .on_hover_text("F")
                     .clicked()
                     {
-                        self.camera.auto_fit = true;
+                        self.fit_view();
                     }
                     let ready = match &self.content {
                         Content::Raster(_) => true,
                         Content::Slide(s) => s.associated_name.is_none() || s.associated.is_some(),
                         Content::Exam(e) => e.frame.is_some(),
+                        Content::Comic(r) => r.scale(ctx.pixels_per_point()).is_some(),
                         Content::Empty => false,
                     };
 
@@ -394,31 +488,34 @@ impl Viewer {
                     )
                     .on_hover_text(lang.text("100% · 按原图像素显示", "100% · Native pixel size"))
                     .clicked();
-                    let rect = ctx.input(|i| i.content_rect());
-                    let zoom = |camera: &mut Camera, factor| {
-                        camera.scale_for_toolbar(factor, rect);
-                    };
                     if theme::toolbar_button(ui, p, "−", false, has_image)
                         .on_hover_text(lang.text("缩小", "Zoom out"))
                         .clicked()
                     {
-                        zoom(&mut self.camera, 0.8);
+                        self.zoom_view(ctx, 0.8);
                     }
                     if theme::toolbar_button(ui, p, "+", false, has_image)
                         .on_hover_text(lang.text("放大", "Zoom in"))
                         .clicked()
                     {
-                        zoom(&mut self.camera, 1.25);
+                        self.zoom_view(ctx, 1.25);
                     }
-                    if theme::toolbar_button(ui, p, lang.text("信息", "Info"), self.info, has_image)
-                        .on_hover_text(
-                            lang.text("切换右侧检查信息栏", "Show or hide image details"),
-                        )
-                        .clicked()
+                    if theme::toolbar_button(
+                        ui,
+                        p,
+                        lang.text("信息", "Info"),
+                        self.show_info(),
+                        has_image,
+                    )
+                    .on_hover_text(lang.text("切换右侧检查信息栏", "Show or hide image details"))
+                    .clicked()
                     {
-                        self.info = !self.info;
+                        if let Content::Comic(r) = &mut self.content {
+                            r.info = !r.info;
+                        } else {
+                            self.info = !self.info;
+                        }
                     }
-
                     if let Some(path) = &self.path {
                         ui.add_space(4.0);
                         theme::toolbar_divider(ui, p);
@@ -506,14 +603,18 @@ impl Viewer {
                 );
             }
         }
-        if !self.loading && !matches!(self.content, Content::Empty) {
+        let scale = match &self.content {
+            Content::Empty => None,
+            Content::Comic(r) => r.scale(ctx.pixels_per_point()).map(f64::from),
+            _ => Some(self.camera.pixel_scale() * f64::from(ctx.pixels_per_point())),
+        };
+        if !self.loading
+            && let Some(scale) = scale
+        {
             ui.label(
-                RichText::new(format!(
-                    "{:.1}%",
-                    self.camera.pixel_scale() * f64::from(ctx.pixels_per_point()) * 100.0
-                ))
-                .font(status_font.clone())
-                .color(p.text_secondary),
+                RichText::new(format!("{:.1}%", scale * 100.0))
+                    .font(status_font.clone())
+                    .color(p.text_secondary),
             );
         } else if !self.loading {
             ui.label(
@@ -537,7 +638,7 @@ impl Viewer {
 
     fn sidebar(&mut self, ctx: &Context) {
         let lang = self.language;
-        if !self.info || matches!(self.content, Content::Empty) {
+        if !self.show_info() || matches!(self.content, Content::Empty) {
             return;
         }
         let p = self.theme.palette();
@@ -900,6 +1001,7 @@ impl Viewer {
                                 );
                             }
                         }
+                        Content::Comic(r) => r.details(ui, lang),
                         Content::Empty => {}
                     });
             });
@@ -914,6 +1016,41 @@ impl Viewer {
     fn canvas(&mut self, ctx: &Context, actual_size: bool) {
         let lang = self.language;
         let p = self.theme.palette();
+        if let Content::Comic(reader) = &mut self.content {
+            if actual_size {
+                reader.actual_size();
+            }
+            egui::TopBottomPanel::top("chapter navigation").show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    if let Some(index) = reader.controls(ui, lang) {
+                        self.ticket = self.worker.plan(reader.change(index));
+                        let bookmark = comic::Bookmark {
+                            chapter: reader.book.chapters[index]
+                                .strip_prefix(&reader.book.root)
+                                .unwrap()
+                                .to_owned(),
+                            root: reader.book.root.clone(),
+                            ..Default::default()
+                        };
+                        self.session.record(bookmark);
+                        self.save_after = Some(Instant::now());
+                        self.loading = true;
+                        self.error = None;
+                    }
+                });
+            });
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE.fill(p.canvas_bg))
+                .show(ctx, |ui| {
+                    reader.show(ui, &self.worker, &mut self.ticket);
+                });
+            if let Some(b) = reader.bookmark()
+                && self.session.record(b)
+            {
+                self.save_after = Some(Instant::now() + Duration::from_millis(400));
+            }
+            return;
+        }
         let mut step = 0;
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(p.canvas_bg))
@@ -945,7 +1082,7 @@ impl Viewer {
                             .map_or(1.0, |[row, col]| (row / col).clamp(0.01, 100.0));
                         [frame.width.into(), f64::from(frame.height) * factor]
                     }),
-                    Content::Empty => None,
+                    Content::Comic(_) | Content::Empty => None,
                 };
                 if matches!(&self.content, Content::Empty) {
                     let center = rect.center();
@@ -954,7 +1091,10 @@ impl Viewer {
                     } else if self.error.is_some() {
                         lang.text("无法打开影像", "Couldn’t open image")
                     } else {
-                        lang.text("拖放影像到此处", "Drop an image here")
+                        lang.text(
+                            "拖放漫画目录或影像到此处",
+                            "Drop a comic folder or image here",
+                        )
                     };
                     painter.text(
                         center - vec2(0.0, 14.0),
@@ -1101,7 +1241,7 @@ impl Viewer {
                             }
                         }
                     }
-                    Content::Empty => {}
+                    Content::Comic(_) | Content::Empty => {}
                 }
             });
         if step != 0 {
@@ -1111,6 +1251,14 @@ impl Viewer {
 }
 
 impl eframe::App for Viewer {
+    fn raw_input_hook(&mut self, ctx: &Context, input: &mut egui::RawInput) {
+        if let Content::Comic(reader) = &self.content {
+            reader.route_wheel(ctx, input);
+        }
+    }
+    fn on_exit(&mut self) {
+        self.flush_session();
+    }
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.poll(ctx);
         let path = ctx.input(|i| {
@@ -1136,7 +1284,7 @@ impl eframe::App for Viewer {
                 self.open_dialog(folder);
             }
             if fit {
-                self.camera.auto_fit = true;
+                self.fit_view();
             }
             if next {
                 self.step(1);
@@ -1149,6 +1297,14 @@ impl eframe::App for Viewer {
         self.status(ctx);
         self.sidebar(ctx);
         self.canvas(ctx, actual_size);
+        if let Some(at) = self.save_after {
+            if at <= Instant::now() {
+                self.flush_session();
+            }
+            if let Some(at) = self.save_after {
+                ctx.request_repaint_after(at.saturating_duration_since(Instant::now()));
+            }
+        }
     }
 }
 

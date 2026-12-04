@@ -28,7 +28,7 @@ def build():
 
     cards = []
     for system, cpu, suffix in PLATFORMS:
-        name = f"BitPath-Viewer-{version}-{suffix}"
+        name = f"Webtoon-Viewer-{version}-{suffix}"
         label = f"<strong>{system}</strong><small>{cpu}</small>"
         if args.packages:
             source = args.packages / name

@@ -1,10 +1,16 @@
-# BitPath Viewer
+# Webtoon Viewer
 
 **English** · [简体中文](README.zh-CN.md)
 
-BitPath Viewer is a read-only desktop app for whole-slide images (WSI), grayscale DICOM studies, and ordinary image files. It decodes and renders local files on macOS and Windows. The packaged app runs offline.
+Webtoon Viewer is a read-only desktop app for whole-slide images (WSI), grayscale DICOM studies, and ordinary image files. It decodes and renders local files on macOS and Windows. The packaged app runs offline.
 
-![BitPath Viewer in English showing an Aperio slide, image metadata, and the slide navigator](assets/viewer-en.webp)
+## Read a comic
+
+Choose **Open Folder** and select a book folder containing chapter subfolders, or a chapter containing PNG, JPG/JPEG or WebP pages. Chapters and pages follow natural filename order. Scroll through the continuous, width-fitted pages. A notched wheel zooms around the pointer. Hold Option (Alt on Windows) to scroll. On a trackpad, swipe to read and pinch to zoom. You can also drop a folder or pass it as a startup argument.
+
+Quitting saves the chapter, page and position for the next launch. **Close** disables automatic reopening and keeps the bookmark for manual reopening. Use **Open File** for single images. Opening a folder scans for DICOM images first and falls back to comic pages when none are found.
+
+![Webtoon Viewer in English showing an Aperio slide, image metadata, and the slide navigator](assets/viewer-en.webp)
 
 ## Run from source
 
@@ -14,7 +20,7 @@ Install stable Rust, CMake, and a C++ toolchain (Xcode Command Line Tools on mac
 cargo run --locked -- assets/bitpath.png
 ```
 
-Run `cargo run --locked` to start with an empty window. Drop a file or a DICOM study folder onto the canvas. To exercise the same readers without opening a window, run:
+Run `cargo run --locked` to start the viewer. To exercise the same readers without opening a window, run:
 
 ```sh
 cargo run --locked -- --inspect assets/bitpath.png
@@ -34,7 +40,7 @@ Double-click the canvas or press **F** to fit the image. Raster files and indivi
 
 ## Find your way around the code
 
-Start with [src/source.rs](src/source.rs). Both the desktop app and `--inspect` use it to open input. It routes directories to the DICOM catalog and probes files for slides, raster images, then DICOM.
+Start with [src/source.rs](src/source.rs). Both the desktop app and `--inspect` use it to open input. The desktop app recognizes comic folders while `--inspect` scans directories for DICOM and probes files for slides, raster images, then DICOM.
 
 | If you’re changing… | Start here |
 | --- | --- |
@@ -56,7 +62,7 @@ For a release, sync the package version in `Cargo.toml` and `Cargo.lock`, then p
 
 ## License
 
-BitPath Viewer is licensed under the [MIT License](LICENSE). Bundled third-party components carry their own licenses.
+Webtoon Viewer is licensed under the [MIT License](LICENSE). Bundled third-party components carry their own licenses.
 
 ### Third-party components
 
