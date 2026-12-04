@@ -28,9 +28,9 @@ Choose **Open Folder** or drag the corresponding folder into the window.
 
 Chapters and pages use natural filename order. Numbers are compared by value, so zero-padding is optional. If your library contains several books, select the folder for the book you want to read. When a folder also contains readable DICOM images, the viewer opens the DICOM study first.
 
-![Webtoon Viewer displaying a chapter with the chapter selector above panels of Sakuragi taking a rebound and passing the ball](assets/comic-reader.webp)
+![Webtoon Viewer displaying a chapter with the chapter selector above panels of Sakuragi taking a rebound and passing the ball](./assets/comic-reader.webp)
 
-The screenshot shows an ImageGen-generated *Slam Dunk* fan comic opened from `灌篮高手（同人示例）/第1话　篮板快攻/1.png`.
+The [sample page](./assets/examples/slam-dunk/chapter-01/1.webp) is an ImageGen-generated *Slam Dunk* fan comic. In a local checkout, choose **Open Folder** and select [assets/examples/slam-dunk](./assets/examples/slam-dunk) to read it.
 
 ## Reading controls and bookmarks
 
