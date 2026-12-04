@@ -28,7 +28,6 @@ impl Selection {
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Clone)]
 pub enum Plan {
     Chapter(PathBuf),
     Band(comic::Band, PathBuf, [u32; 2]),
@@ -42,9 +41,8 @@ pub enum Plan {
     Idle,
 }
 
-#[derive(Copy, Clone, Default, PartialEq)]
+#[derive(Copy, Clone, PartialEq)]
 pub enum FolderMode {
-    #[default]
     Auto,
     Comic,
     Dicom,
