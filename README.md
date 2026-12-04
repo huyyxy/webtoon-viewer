@@ -2,63 +2,75 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-Webtoon Viewer is a read-only desktop app for whole-slide images (WSI), grayscale DICOM studies, and ordinary image files. It decodes and renders local files on macOS and Windows. The packaged app runs offline.
+Webtoon Viewer is a local vertical comic reader for macOS and Windows. Open a folder, read its chapters as continuous strips, and pick up where you left off on the next launch. Based on BitPath Viewer, it also opens individual images, PNG masks, whole-slide pathology images and grayscale DICOM studies.
 
-## Read a comic
+## Open a chapter
 
-Choose **Open Folder** and select a book folder containing chapter subfolders, or a chapter containing PNG, JPG/JPEG or WebP pages. Chapters and pages follow natural filename order. Scroll through the continuous, width-fitted pages. A notched wheel zooms around the pointer. Hold Option (Alt on Windows) to scroll. On a trackpad, swipe to read and pinch to zoom. You can also drop a folder or pass it as a startup argument.
+Launch **Webtoon Viewer.app** on macOS or **Webtoon Viewer** on Windows. Choose **Open Folder** or drop a book or chapter folder onto the window.
 
-Quitting saves the chapter, page and position for the next launch. **Close** disables automatic reopening and keeps the bookmark for manual reopening. Use **Open File** for single images. Opening a folder scans for DICOM images first and falls back to comic pages when none are found.
-
-![Webtoon Viewer in English showing an Aperio slide, image metadata, and the slide navigator](assets/viewer-en.webp)
-
-## Run from source
-
-Install stable Rust, CMake, and a C++ toolchain (Xcode Command Line Tools on macOS, or Visual Studio C++ Build Tools and the Windows SDK on Windows). From the repository root, open the bundled PNG to check your setup:
-
-```sh
-cargo run --locked -- assets/bitpath.png
+```text
+Book/
+├── Chapter 1/
+│   ├── 1.jpg
+│   ├── 2.webp
+│   └── 10.png
+└── Chapter 2/
+    └── long-page.jpeg
 ```
 
-Run `cargo run --locked` to start the viewer. To exercise the same readers without opening a window, run:
+- **Open the book** to switch chapters with the dropdown or Previous/Next. Chapters and pages use natural filename order, so the example reads 1, 2, 10. A cover in the book root is skipped when chapter folders are present.
+- **Open a chapter directly** to read one long image or a mix of PNG, JPG/JPEG and WebP pages. Pages share a display width, preserve their proportions and meet without gaps.
+- **Mixed folders** are scanned recursively for readable DICOM images first. When none are found, the viewer looks for the comic structure above. Use **Open File** for individual images and TIFF slides.
+
+## Reading controls and bookmarks
+
+| Action | In the comic reader |
+| --- | --- |
+| Notched mouse wheel | Zoom around the pointer. Hold Option on macOS or Alt on Windows to scroll through the chapter. |
+| Trackpad or precision wheel | Swipe with two fingers or use smooth scrolling to read. Pinch to zoom, or hold Command on macOS or Ctrl on Windows while scrolling a precision wheel. |
+| Fit to Window / F | Fit the strip to the reading area's width. |
+| Actual Size / − / + | Use the native width of the page at the top of the viewport as 100%, or zoom the entire chapter in steps. Scrollbars give access to areas outside the viewport. |
+| Info | Show the current page's filename, position in the chapter and source dimensions. |
+
+**Quit or close the window** to resume on the next launch without arguments. The bookmark identifies the chapter, filename and relative position within that page. **Close** in the toolbar disables automatic reopening. Opening the same folder manually still restores its bookmark. Progress is stored in the local application data directory, so read-only comic folders work too.
+
+## Image and pathology viewing
+
+| Input | Controls and coverage |
+| --- | --- |
+| Individual JPEG, PNG or static WebP | Scroll to zoom, drag to pan and hover to inspect pixels. PNG supports binary, class and instance masks. Grayscale and indexed images retain the original sample IDs. Aura RGB instance IDs use `R × 256 + G`, with `B` as the class. |
+| Whole-slide images | Open the slide entry file and keep MRXS, VMS or VMU companion files in their relative locations. Tiles load on demand. Scroll to zoom, drag to pan or click the overview to navigate. |
+| Grayscale DICOM | Open a file or a study folder. Select a series, phase or echo in the sidebar. Scroll through slices and right-drag to adjust window and level. |
+
+In these viewing modes, double-click the canvas or press **F** to fit the image. Comic pages and individual images have separate decode limits. See [format coverage and known issues](docs/compatibility.md) for limits, slide samples and DICOM transfer syntaxes.
+
+## Run and package from source
+
+Install stable Rust, CMake and a C++ toolchain. Use Xcode Command Line Tools on macOS or Visual Studio C++ Build Tools and the Windows SDK on Windows. From the repository root, run:
 
 ```sh
+cargo run --locked                           # Start or resume
+cargo run --locked -- "/path/to/comic"       # Open a book or chapter folder
+cargo run --locked -- assets/bitpath.png      # Open the bundled standalone image
 cargo run --locked -- --inspect assets/bitpath.png
 ```
 
-For vendor slides, install OpenSlide 4. On macOS, run `brew install openslide`. On Windows, copy the OpenSlide x64 runtime DLLs, including `libopenslide-1.dll`, next to the debug executable in `target/debug/`. Release packages include the runtime.
-
-## Open an image
-
-| Input | What to expect |
-| --- | --- |
-| Whole-slide image | Open the slide file. For MRXS, VMS, and VMU, keep the companion files in their original locations. Scroll to zoom, drag to pan, or click the overview to jump to a region. The reader loads visible tiles on demand. |
-| Grayscale DICOM | Open one file or drop a folder to scan it recursively. Select a series, phase, or echo in the sidebar. Scroll through slices, Shift-scroll to zoom, and right-drag to adjust window and level. The viewer displays the acquisition plane. |
-| JPEG, PNG, or static WebP | Hover to inspect pixel coordinates and values. For PNG masks, select binary, class, or instance mode. Grayscale and indexed masks preserve the original sample IDs. In Aura RGB instance mode, the ID is `R * 256 + G` and the class is `B`. |
-
-Double-click the canvas or press **F** to fit the image. Raster files and individual DICOM frames are limited to 16,777,216 pixels. DICOM objects are limited to 384 MiB. See [format coverage and known issues](docs/compatibility.md) for tested slide formats and DICOM transfer syntaxes.
-
-## Find your way around the code
-
-Start with [src/source.rs](src/source.rs). Both the desktop app and `--inspect` use it to open input. The desktop app recognizes comic folders while `--inspect` scans directories for DICOM and probes files for slides, raster images, then DICOM.
-
-| If you’re changing… | Start here |
-| --- | --- |
-| A slide reader, pyramid level, or tile | [src/wsi/](src/wsi/) — OpenSlide, TIFF/BigTIFF, and KFB/SXS readers |
-| Study grouping, slice order, or pixel decoding | [src/dicom/](src/dicom/) — study catalog, frame geometry, and grayscale decoding |
-| PNG masks, sample values, or image metadata | [src/raster.rs](src/raster.rs) and [src/raster/metadata.rs](src/raster/metadata.rs) |
-| Input handling, navigation, or display | [src/app.rs](src/app.rs) for the egui interface, [src/navigator.rs](src/navigator.rs) for the overview, and [src/render.rs](src/render.rs) for rendering |
-
-## Test and package
+The terminal `--inspect` command inspects image files and scans directory arguments as DICOM studies. For vendor slides that require OpenSlide, install OpenSlide 4 in the development environment. On macOS, use `brew install openslide`. On Windows, place the x64 runtime DLLs beside the executable. The packaging scripts bundle the runtime.
 
 ```sh
 cargo fmt --check
 cargo test --locked
+bash scripts/package-macos.sh --app-only
+open "dist/Webtoon Viewer.app"
 ```
 
-To build an installer, install Python 3 and run [scripts/package-macos.sh](scripts/package-macos.sh) with Bash, or [scripts/package-windows.ps1](scripts/package-windows.ps1) with PowerShell 7 and NSIS. Both scripts verify the OpenSlide download and write the installer to `dist/`.
+The last two commands build and open an app for the current Mac's architecture. Run `bash scripts/package-macos.sh` to also build the DMG. Windows packaging uses PowerShell 7, NSIS and the [Windows packaging script](scripts/package-windows.ps1). Both platforms require Python 3 for packaging and write artifacts to `dist/`.
 
-For a release, sync the package version in `Cargo.toml` and `Cargo.lock`, then push a new matching `vMAJOR.MINOR.PATCH` tag. The [release workflow](.github/workflows/packages.yml) builds Apple Silicon and Intel DMGs and a Windows x64 installer, runs pixel and slice-order checks against the packaged executables, and deploys the installers to GitHub Pages. Set the repository’s Pages source to **GitHub Actions** and allow release tags in the deployment environment. To preview the download site locally, run `python3 web/build.py` and open `dist/site/index.html`.
+Pushes to `main` build and smoke-test Apple Silicon and Windows x64 packages. A new `vMAJOR.MINOR.PATCH` tag matching the package version also builds the Intel Mac package and deploys the tested installers and download site to GitHub Pages. Set the Pages source to **GitHub Actions** and allow release tags in the deployment environment. For a local preview, run `python3 web/build.py` and open `dist/site/index.html`. [Release workflow](.github/workflows/packages.yml)
+
+## Code guide
+
+[File and folder routing](src/source.rs) · [Comic discovery and decoding](src/comic/mod.rs) · [Comic layout, scrolling and zoom](src/comic/view.rs) · [Bookmarks and sessions](src/comic/session.rs) · [Window and toolbar](src/app.rs) · [Single images and masks](src/raster.rs) · [Whole-slide images](src/wsi/) · [DICOM](src/dicom/)
 
 ## License
 

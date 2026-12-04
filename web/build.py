@@ -42,8 +42,7 @@ def build():
         else:
             cards.append(f'<div class="card">{label}<b>本地预览</b></div>')
     args.output.mkdir(parents=True, exist_ok=True)
-    for name in ["style.css", "viewer.webp"]:
-        shutil.copy2(WEB / name, args.output / name)
+    shutil.copy2(WEB / "style.css", args.output / "style.css")
     shutil.copy2(ROOT / "assets/bitpath.png", args.output / "icon.png")
     template = Template((WEB / "index.html").read_text(encoding="utf-8"))
     page = template.substitute(tag=args.tag or f"v{version} · 预览", cards="\n".join(cards))

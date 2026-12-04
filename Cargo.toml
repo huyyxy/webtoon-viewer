@@ -3,7 +3,7 @@ name = "webtoon-viewer"
 version = "0.2.0"
 edition = "2024"
 license = "MIT"
-description = "Offline desktop viewer for whole-slide images and DICOM"
+description = "Offline desktop reader for vertical comics, raster images, whole-slide images and DICOM"
 
 [build-dependencies]
 embed-resource = "3.0"

@@ -2,63 +2,75 @@
 
 [English](README.md) · **简体中文**
 
-Webtoon Viewer 是一款适用于 macOS 和 Windows 的只读桌面影像查看器，支持全视野数字病理切片（WSI）、灰阶 DICOM 检查和常见图片。文件在本机解码和渲染，安装后可离线使用。
+Webtoon Viewer 是 macOS 和 Windows 上的本地条漫阅读器。打开漫画文件夹即可逐话连续阅读，下次启动时回到上次读到的画面。项目从 BitPath Viewer 派生，也支持单图、PNG 掩膜、全视野病理切片和灰阶 DICOM。
 
-## 条漫阅读
+## 打开第一话
 
-点击 **打开文件夹**，选择整部漫画的目录（每个子目录是一话），或直接选择包含图片的单话目录。支持 PNG、JPG/JPEG 和 WebP。话和图片按文件名自然排序，图片等宽纵向排列，滚动即可连续阅读。普通鼠标滚轮以光标为中心缩放，按住 Option（Windows 为 Alt）滚动可上下阅读。触控板双指滑动可阅读，捏合可缩放。也可拖入目录或在启动时传入目录路径。
+双击 macOS 应用 **Webtoon Viewer.app**，或启动 Windows 上的 **Webtoon Viewer**。点击 **打开文件夹**，选整部漫画或其中一话。也可以把目录拖进窗口。
 
-退出后再次启动会恢复到上次那一话、那张图片中的位置。**关闭** 会取消自动打开，手动重开仍保留书签。**打开文件** 可查看单图。打开目录时优先扫描 DICOM，未找到 DICOM 影像时进入漫画阅读。
-
-![Webtoon Viewer 中文界面，画布显示组织切片 PNG 和光标处的像素值，右侧列出文件信息和掩膜显示选项](web/viewer.webp)
-
-## 从源码运行
-
-安装稳定版 Rust、CMake 和 C++ 工具链。macOS 使用 Xcode 命令行工具，Windows 使用 Visual Studio C++ 生成工具和 Windows SDK。在仓库根目录运行以下命令，用项目自带的 PNG 检查开发环境：
-
-```sh
-cargo run --locked -- assets/bitpath.png
+```text
+漫画名/
+├── 第1话/
+│   ├── 1.jpg
+│   ├── 2.webp
+│   └── 10.png
+└── 第2话/
+    └── 长图.jpeg
 ```
 
-运行 `cargo run --locked` 可启动阅读器。也可以在命令行调用同一套读取器，直接查看文件信息和像素值：
+- **打开整部漫画**可以用话目录下拉框或「上一话」「下一话」切换。话和图片都按文件名自然排序，示例中的阅读顺序是 1、2、10。有话目录时，根目录的封面会跳过。
+- **直接打开一话**可以阅读一张长图，也可以混排多张 PNG、JPG/JPEG 和 WebP。各页按同一宽度等比显示，上下无间隔。
+- **目录里同时有 DICOM 和图片**时，程序优先递归扫描可读取的 DICOM 影像。没有找到时，再按上述漫画结构打开。单张图片和 TIFF 病理切片使用 **打开文件**。
+
+## 阅读与续读
+
+| 操作 | 条漫模式下的效果 |
+| --- | --- |
+| 普通有刻度的鼠标滚轮 | 以光标所在位置为中心缩放。按住 Option（Windows 为 Alt）滚动可上下阅读。 |
+| 触控板或平滑滚轮 | 双指滑动或平滑滚动可阅读。触控板可捏合缩放，平滑滚轮可用 ⌘（Windows 为 Ctrl）配合滚动缩放。 |
+| 适应窗口 / F | 让图片宽度适应阅读区域。 |
+| 原始大小 / − / + | 以视口顶部图片的原始宽度为 100%，或逐级缩放整话。滚动条可查看超出视口的部分。 |
+| 信息 | 查看视口顶部图片的文件名、页序和原始尺寸。 |
+
+**关闭窗口或退出应用**会保留阅读进度。下次无参数启动时，会回到同一话、同一文件名和图内相对位置。**工具栏的「关闭」**会取消下次自动打开；手动重开同一个目录仍可续读。书签保存在本机的应用数据目录，漫画文件夹可以是只读的。
+
+## 单图与病理阅片
+
+| 输入 | 操作与范围 |
+| --- | --- |
+| JPEG、PNG、静态 WebP 单图 | 滚轮缩放，拖动平移，悬停查看像素坐标和值。PNG 支持二值、类别和实例掩膜。灰度或索引图保留原始样本值；Aura RGB 实例 ID 为 `R × 256 + G`，类别为 `B`。 |
+| 全视野切片 | 打开切片入口文件，保留 MRXS、VMS、VMU 配套文件的相对位置。按需加载图块，可滚轮缩放、拖动平移或点击全景图定位。 |
+| 灰阶 DICOM | 可打开文件或检查目录。在侧栏选择序列、时相或回波，滚轮翻层，右键拖动调节窗宽和窗位。 |
+
+在这些查看模式中，双击画布或按 **F** 可适应窗口。条漫与单图的解码上限不同，具体数值、切片样本和 DICOM 传输语法见[格式兼容性记录](docs/compatibility.md)。
+
+## 从源码运行与打包
+
+需要稳定版 Rust、CMake 和 C++ 工具链。macOS 使用 Xcode 命令行工具，Windows 使用 Visual Studio C++ 生成工具和 Windows SDK。以下命令在仓库根目录运行。
 
 ```sh
+cargo run --locked                           # 启动或续读
+cargo run --locked -- "/path/to/comic"       # 打开指定漫画或话目录
+cargo run --locked -- assets/bitpath.png      # 查看项目自带的单图
 cargo run --locked -- --inspect assets/bitpath.png
 ```
 
-读取依赖 OpenSlide 的厂商切片时，开发环境需要 OpenSlide 4。macOS 可运行 `brew install openslide`。Windows 将 OpenSlide x64 运行库（含 `libopenslide-1.dll`）复制到 `target/debug/` 下，与可执行文件放在一起。发布的安装包已包含运行库。
-
-## 浏览影像
-
-| 输入 | 操作 |
-| --- | --- |
-| 全视野切片 | 打开切片入口文件。MRXS、VMS 和 VMU 的配套文件需保留在原相对路径。滚轮缩放，拖动平移，点击全景图可跳到指定区域。查看器按需加载视野内的图块。 |
-| 灰阶 DICOM | 打开单个文件，或拖入目录以递归扫描整套检查。在侧栏选择序列、时相或回波。滚轮翻层，按住 Shift 滚动可缩放，按住右键拖动可调节窗宽和窗位。图像按原始采集平面显示。 |
-| JPEG、PNG 或静态 WebP | 将光标停在图像上可查看像素坐标和值。PNG 掩膜支持二值、类别和实例模式。灰度图和索引图保留原始样本值作为 ID。Aura RGB 实例模式用 `R * 256 + G` 计算实例 ID，用 `B` 表示类别。 |
-
-双击画布或按 **F** 可使图像适应窗口。普通图片和单帧 DICOM 的上限均为 16,777,216 像素，单个 DICOM 对象的上限为 384 MiB。已测试的切片格式和 DICOM 传输语法见[兼容性记录（英文）](docs/compatibility.md)。
-
-## 代码入口
-
-可以从 [src/source.rs](src/source.rs) 开始读。桌面界面和 `--inspect` 共用这个入口。桌面入口可识别漫画目录，`--inspect` 对目录执行 DICOM 扫描；传入文件时，依次尝试切片、普通图片和 DICOM 读取器。
-
-| 要修改的功能 | 对应代码 |
-| --- | --- |
-| 切片读取、金字塔层级、图块 | [src/wsi/](src/wsi/) 包含 OpenSlide、TIFF/BigTIFF 和 KFB/SXS 读取器 |
-| DICOM 检查分组、切片顺序、像素解码 | [src/dicom/](src/dicom/) 负责检查目录、帧的空间几何信息和灰阶解码 |
-| PNG 掩膜、像素采样值、图片元数据 | [src/raster.rs](src/raster.rs) 和 [src/raster/metadata.rs](src/raster/metadata.rs) |
-| 界面交互、全景导航、渲染 | [src/app.rs](src/app.rs) 处理 egui 界面，[src/navigator.rs](src/navigator.rs) 处理全景导航，[src/render.rs](src/render.rs) 负责渲染 |
-
-## 测试与打包
+`--inspect` 在终端检查影像文件；传入目录时走 DICOM 检查流程。开发环境读取依赖 OpenSlide 的厂商切片需要 OpenSlide 4。macOS 可用 `brew install openslide`，Windows 将 x64 运行库放在可执行文件旁。打包脚本会将该运行库放入安装包。
 
 ```sh
 cargo fmt --check
 cargo test --locked
+bash scripts/package-macos.sh --app-only
+open "dist/Webtoon Viewer.app"
 ```
 
-打包需要 Python 3。在 macOS 上用 Bash 运行 [scripts/package-macos.sh](scripts/package-macos.sh)。在 Windows 上安装 NSIS，再用 PowerShell 7 运行 [scripts/package-windows.ps1](scripts/package-windows.ps1)。脚本会校验下载的 OpenSlide 文件，并将安装包写入 `dist/`。
+最后两条命令在 Mac 上执行，生成并打开适用于本机架构的应用。要同时生成 DMG，运行 `bash scripts/package-macos.sh`。Windows 使用 PowerShell 7、NSIS 和 [Windows 打包脚本](scripts/package-windows.ps1)。两端打包均需要 Python 3，产物写入 `dist/`。
 
-发布前，将 `Cargo.toml` 和 `Cargo.lock` 中的项目版本同步，在 GitHub 仓库中将 Pages 的发布源设为 **GitHub Actions**，并在部署环境中允许发布标签。推送与版本匹配的新标签 `vMAJOR.MINOR.PATCH` 后，[发布工作流](.github/workflows/packages.yml) 会为 Apple Silicon 和 Intel Mac 分别构建 DMG，并生成 Windows x64 安装包。工作流使用包内的可执行文件检查像素值和切片顺序，通过后将安装包部署到 GitHub Pages。要在本机预览下载页，运行 `python3 web/build.py`，然后打开 `dist/site/index.html`。
+推送到 `main` 时，CI 构建 Apple Silicon 和 Windows x64 包并跑回归检查。推送与项目版本一致的新 `vMAJOR.MINOR.PATCH` 标签时，还会构建 Intel Mac 包，再将测试通过的安装包和下载页部署到 GitHub Pages。Pages 发布源应设为 **GitHub Actions**，部署环境须允许发布标签。本地预览可运行 `python3 web/build.py`，然后打开 `dist/site/index.html`。[发布工作流](.github/workflows/packages.yml)
+
+## 代码入口
+
+[文件和目录识别](src/source.rs) · [条漫索引和解码](src/comic/mod.rs) · [条漫排版、滚动与缩放](src/comic/view.rs) · [书签与会话](src/comic/session.rs) · [窗口与工具栏](src/app.rs) · [单图与掩膜](src/raster.rs) · [病理切片](src/wsi/) · [DICOM](src/dicom/)
 
 ## 许可证
 
