@@ -2,7 +2,7 @@
 use crate::source::WSI_EXTENSIONS;
 use crate::{
     dicom::{Catalog, GrayFrame, VoiFunction, Window},
-    i18n::{Language, Text},
+    i18n::{Language, LanguagePreference, Text},
     render::{self, Camera, GrayGpu, GrayTexture, SlideCanvas},
     source::{Event, Plan, Selection, Ticket, Worker},
     theme::{self, Palette},
@@ -68,7 +68,9 @@ pub struct Viewer {
 impl Viewer {
     pub fn new(cc: &eframe::CreationContext<'_>, start: Option<PathBuf>) -> Self {
         let ctx = &cc.egui_ctx;
-        theme::install_fonts(ctx, Language::default());
+        let preference = LanguagePreference::load();
+        let language = preference.as_ref().map(|p| p.language).unwrap_or_default();
+        theme::install_fonts(ctx, language);
         let state = crate::state::path("session.toml")
             .and_then(|path| Ok((comic::Session::load(&path)?, path)));
         let (session, session_path, state_error) = match state {
@@ -102,12 +104,15 @@ impl Viewer {
             info: true,
             theme,
             picker: None,
-            language: Language::default(),
+            language,
         };
         if let Some(path) = start {
             app.set_source(Some(path));
         } else if let Some(path) = app.session.active.clone() {
             app.open_source(Some(path), FolderMode::Comic);
+        }
+        if let Err(error) = preference {
+            app.error = Some(error.context(Text::pair("语言 / Language", "Language / 语言")));
         }
         if let Err(error) = appearance {
             app.error = Some(error.context(Text::pair("外观主题", "Appearance themes")));
@@ -456,6 +461,12 @@ impl Viewer {
             });
         if previous_language != self.language {
             theme::install_fonts(ctx, self.language);
+            let preference = LanguagePreference {
+                language: self.language,
+            };
+            if let Err(error) = preference.save() {
+                self.error = Some(error.context(Text::pair("语言 / Language", "Language / 语言")));
+            }
         }
         actual_size
     }

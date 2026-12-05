@@ -1,11 +1,13 @@
 mod bidi;
 mod catalog;
+use serde::{Deserialize, Serialize};
 use std::{borrow::Cow, cell::Cell, fmt};
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Language {
-    #[default]
     Chinese,
+    #[default]
     English,
     Tibetan,
     Uyghur,
@@ -29,6 +31,22 @@ pub enum Language {
     ChineseSingapore,
     MalayBrunei,
     MongolianCyrillic,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct LanguagePreference {
+    pub language: Language,
+}
+
+impl LanguagePreference {
+    pub fn load() -> anyhow::Result<Self> {
+        crate::state::read(&crate::state::path("language.toml")?)
+    }
+
+    pub fn save(&self) -> anyhow::Result<()> {
+        crate::state::write(&crate::state::path("language.toml")?, self)
+    }
 }
 
 impl Language {
@@ -153,7 +171,7 @@ impl Language {
 }
 
 thread_local! {
-    static DISPLAY_LANGUAGE: Cell<Language> = const { Cell::new(Language::Chinese) };
+    static DISPLAY_LANGUAGE: Cell<Language> = const { Cell::new(Language::English) };
 }
 
 type Label = Cow<'static, str>;
@@ -214,6 +232,25 @@ impl std::error::Error for Text {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn language_preference_defaults_to_english_and_restores_every_selection() -> anyhow::Result<()>
+    {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("language.toml");
+        assert_eq!(
+            crate::state::read::<LanguagePreference>(&path)?.language,
+            Language::English
+        );
+        for (language, _) in Language::MENU {
+            crate::state::write(&path, &LanguagePreference { language })?;
+            assert_eq!(
+                crate::state::read::<LanguagePreference>(&path)?.language,
+                language
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     fn korean_variants_select_their_own_catalog_for_ui_and_composed_messages() {

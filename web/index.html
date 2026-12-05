@@ -41,5 +41,27 @@
     </section>
   </main>
   <footer><strong lang="en">Webtoon Viewer</strong><span>$tag</span></footer>
+  <script>
+    const languageMenu = document.querySelector(".languages");
+    const preferenceKey = "webtoon-viewer.language";
+    languageMenu.addEventListener("click", event => {
+      const link = event.target.closest("a[hreflang]");
+      if (link) {
+        try { localStorage.setItem(preferenceKey, link.hreflang); } catch {}
+      }
+    });
+
+    // Explicit language URLs stay shareable. Only the home page restores the preference.
+    if (location.pathname.endsWith("/") || location.pathname.endsWith("/index.html")) {
+      try {
+        const saved = localStorage.getItem(preferenceKey);
+        const link = Array.from(languageMenu.querySelectorAll("a[hreflang]"))
+          .find(item => item.hreflang === saved);
+        if (link && saved !== document.documentElement.lang) {
+          location.replace(link.href + location.search + location.hash);
+        }
+      } catch {}
+    }
+  </script>
 </body>
 </html>

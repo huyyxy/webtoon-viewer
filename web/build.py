@@ -20,10 +20,6 @@ PLATFORMS = [
 BASE = {"en-SG": "en-US", "ms-BN": "ms", "zh-SG": "zh-CN"}
 
 
-def filename(locale):
-    return "index.html" if locale == "zh-CN" else f"{locale}.html"
-
-
 def menu_order(locale):
     base = locale.split("-", 1)[0]
     priority = {"zh": 0, "en": 1}.get(base, 2)
@@ -91,7 +87,7 @@ def build():
         for code, catalog in catalogs.items():
             current = ' aria-current="page"' if code == locale else ""
             links.append(
-                f'<li><a href="./{filename(code)}" hreflang="{code}" lang="{code}"'
+                f'<li><a href="./{code}.html" hreflang="{code}" lang="{code}"'
                 f' dir="auto"{current}>{escape(catalog["name"])}</a></li>'
             )
         tag = f"<bdi>v{version}</bdi>"
@@ -99,11 +95,13 @@ def build():
             tag += f' · {copy["preview"]}'
         page = template.substitute(
             copy, locale=locale, direction="rtl" if locale in {"ug", "kk-Arab"} else "ltr",
-            filename=filename(locale), language_links="\n".join(links), tag=tag,
+            filename=f"{locale}.html", language_links="\n".join(links), tag=tag,
             chapter_one=copy["chapter"].format(n=1), chapter_two=copy["chapter"].format(n=2),
             cards=download_cards(packages, args.tag, copy),
         )
-        (args.output / filename(locale)).write_text(page, encoding="utf-8")
+        (args.output / f"{locale}.html").write_text(page, encoding="utf-8")
+        if locale == "en-US":
+            (args.output / "index.html").write_text(page, encoding="utf-8")
 
 
 if __name__ == "__main__":
