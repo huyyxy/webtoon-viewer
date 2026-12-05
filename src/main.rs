@@ -11,6 +11,7 @@ mod navigator;
 mod raster;
 mod render;
 mod source;
+mod state;
 mod theme;
 mod wsi;
 

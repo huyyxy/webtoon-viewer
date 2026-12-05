@@ -6,20 +6,10 @@ use eframe::egui::{
 };
 use std::sync::Arc;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ThemeMode {
-    Day,
-    Night,
-}
-
-impl ThemeMode {
-    pub fn palette(self) -> Palette {
-        match self {
-            Self::Day => DAY_PALETTE,
-            Self::Night => NIGHT_PALETTE,
-        }
-    }
-}
+mod picker;
+mod presets;
+pub use picker::{Picker, PickerAction, paint_band, paint_canvas};
+pub use presets::{Appearance, ThemeMode};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Palette {
@@ -442,8 +432,7 @@ pub fn toolbar_button(
 #[derive(Clone, Copy)]
 enum ToolbarIcon {
     Globe,
-    Sun,
-    Moon,
+    Palette,
 }
 
 fn icon_button(ui: &mut Ui, icon: ToolbarIcon, label: &str, p: Palette) -> Response {
@@ -462,67 +451,51 @@ fn icon_button(ui: &mut Ui, icon: ToolbarIcon, label: &str, p: Palette) -> Respo
     } else {
         p.text_primary
     };
-    let stroke = Stroke::new(1.4_f32, color);
-    match icon {
-        ToolbarIcon::Globe => {
-            painter.circle_stroke(c, 7.0, stroke);
-            painter.add(egui::epaint::EllipseShape::stroke(
-                c,
-                vec2(3.3, 7.0),
-                stroke,
-            ));
-            painter.line_segment([c - vec2(7.0, 0.0), c + vec2(7.0, 0.0)], stroke);
-        }
-        ToolbarIcon::Sun => {
-            painter.circle_stroke(c, 3.6, stroke);
-            for i in 0..8 {
-                let ray = egui::Vec2::angled(i as f32 * std::f32::consts::FRAC_PI_4);
-                painter.line_segment([c + 5.6 * ray, c + 8.0 * ray], stroke);
-            }
-        }
-        ToolbarIcon::Moon => {
-            let top = c + vec2(-1.5, -7.0);
-            let bottom = c + vec2(6.8, 2.0);
-            for points in [
-                [top, c + vec2(-13.0, -2.0), c + vec2(-1.0, 16.0), bottom],
-                [top, c + vec2(-4.0, -1.0), c + vec2(1.5, 4.0), bottom],
-            ] {
-                painter.add(egui::epaint::CubicBezierShape::from_points_stroke(
-                    points,
-                    false,
-                    Color32::TRANSPARENT,
-                    stroke,
-                ));
-            }
-        }
-    }
+    draw_icon(painter, icon, c, 1.0, color);
     response
         .on_hover_cursor(CursorIcon::PointingHand)
         .on_hover_text(label)
 }
 
-pub fn toolbar_preferences(
-    ui: &mut Ui,
-    language: &mut Language,
-    mode: &mut ThemeMode,
-    p: Palette,
-) -> bool {
-    let (icon, target, hint) = match mode {
-        ThemeMode::Day => (
-            ToolbarIcon::Moon,
-            ThemeMode::Night,
-            language.ui_text("切换到夜间模式", "Switch to dark mode"),
-        ),
-        ThemeMode::Night => (
-            ToolbarIcon::Sun,
-            ThemeMode::Day,
-            language.ui_text("切换到日间模式", "Switch to light mode"),
-        ),
-    };
-    let changed = icon_button(ui, icon, hint, p).clicked();
-    if changed {
-        *mode = target;
+fn draw_icon(
+    painter: &egui::Painter,
+    icon: ToolbarIcon,
+    c: egui::Pos2,
+    scale: f32,
+    color: Color32,
+) {
+    let stroke = Stroke::new(1.4 * scale, color);
+    match icon {
+        ToolbarIcon::Globe => {
+            painter.circle_stroke(c, 7.0 * scale, stroke);
+            painter.add(egui::epaint::EllipseShape::stroke(
+                c,
+                vec2(3.3, 7.0) * scale,
+                stroke,
+            ));
+            painter.line_segment(
+                [c - vec2(7.0, 0.0) * scale, c + vec2(7.0, 0.0) * scale],
+                stroke,
+            );
+        }
+        ToolbarIcon::Palette => {
+            painter.circle_stroke(c, 7.6 * scale, stroke);
+            for offset in [vec2(-3.8, -1.0), vec2(-1.4, -4.0), vec2(2.4, -3.5)] {
+                painter.circle_filled(c + offset * scale, 1.15 * scale, color);
+            }
+            painter.circle_stroke(c + vec2(3.1, 2.5) * scale, 1.65 * scale, stroke);
+        }
     }
+}
+
+pub fn toolbar_preferences(ui: &mut Ui, language: &mut Language, p: Palette) -> bool {
+    let open_picker = icon_button(
+        ui,
+        ToolbarIcon::Palette,
+        language.ui_text("外观主题", "Appearance themes"),
+        p,
+    )
+    .clicked();
     let globe = icon_button(
         ui,
         ToolbarIcon::Globe,
@@ -542,7 +515,7 @@ pub fn toolbar_preferences(
             }
         });
     });
-    changed
+    open_picker
 }
 
 pub fn selectable_row(ui: &mut Ui, p: Palette, selected: bool, label: &str) -> Response {
@@ -723,7 +696,7 @@ mod tests {
         }) {
             let ctx = Context::default();
             install_fonts(&ctx, Language::default());
-            let mut mode = ThemeMode::Night;
+            let mut opened = false;
             let mut language = Language::Chinese;
             let mut render = |events| {
                 let input = egui::RawInput {
@@ -733,18 +706,18 @@ mod tests {
                 };
                 let mut right = 0.0;
                 let output = ctx.run_ui(input, |ctx| {
-                    let palette = mode.palette();
+                    let palette = NIGHT_PALETTE;
                     egui::Panel::top("toolbar").show(ctx, |ui| {
                         ui.horizontal_centered(|ui| {
                             ui.label("File");
                             right = ui.available_rect_before_wrap().right();
                             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                                toolbar_preferences(ui, &mut language, &mut mode, palette);
+                                opened = toolbar_preferences(ui, &mut language, palette);
                             });
                         });
                     });
                 });
-                (right, output, language, mode)
+                (right, output, language, opened)
             };
 
             let (right, output, _, _) = render(vec![]);
@@ -769,8 +742,8 @@ mod tests {
                     modifiers: egui::Modifiers::NONE,
                 })
             };
-            let (_, _, lang, mode) = render(click(theme.center()).into());
-            assert_eq!((lang, mode), (Language::Chinese, ThemeMode::Day));
+            let (_, _, lang, opened) = render(click(theme.center()).into());
+            assert_eq!((lang, opened), (Language::Chinese, true));
             {
                 render(click(globe.center()).into());
                 let (_, menu, _, _) = render(vec![]);
@@ -784,8 +757,8 @@ mod tests {
                         _ => None,
                     })
                     .unwrap_or_else(|| panic!("missing menu item {label}"));
-                let (_, _, lang, mode) = render(click(entry).into());
-                assert_eq!((lang, mode), (target, ThemeMode::Day));
+                let (_, _, lang, opened) = render(click(entry).into());
+                assert_eq!((lang, opened), (target, false));
             }
         }
     }

@@ -38,6 +38,8 @@ Open or drop a CBZ/ZIP to read it as one chapter. A series folder can mix chapte
 
 ## Reading controls and bookmarks
 
+Open the palette icon in the upper-right toolbar to choose from 14 appearance themes, including Daylight and Night, six Dopamine colors, and six Tibetan palettes. Select a card and click **Apply theme** to save the choice for the next launch. The Tibetan palettes use a sandy texture on the toolbar and status bar, with a subtler grain behind the artwork.
+
 | Action | In the comic reader |
 | --- | --- |
 | Notched mouse wheel | Zoom around the pointer. Hold Option on macOS or Alt on Windows to scroll through the chapter. |

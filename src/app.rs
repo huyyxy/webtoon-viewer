@@ -5,7 +5,7 @@ use crate::{
     i18n::{Language, Text},
     render::{self, Camera, GrayGpu, GrayTexture, SlideCanvas},
     source::{Event, Plan, Selection, Ticket, Worker},
-    theme::{self, Palette, ThemeMode},
+    theme::{self, Palette},
     wsi,
 };
 use eframe::egui::{
@@ -60,21 +60,28 @@ pub struct Viewer {
     error: Option<anyhow::Error>,
     loading: bool,
     info: bool,
-    theme: ThemeMode,
+    theme: theme::ThemeMode,
+    picker: Option<theme::Picker>,
     language: Language,
 }
 
 impl Viewer {
     pub fn new(cc: &eframe::CreationContext<'_>, start: Option<PathBuf>) -> Self {
         let ctx = &cc.egui_ctx;
-        let theme = ThemeMode::Night;
         theme::install_fonts(ctx, Language::default());
-        theme::apply_theme(ctx, theme);
-        let state = comic::location().and_then(|path| Ok((comic::Session::load(&path)?, path)));
+        let state = crate::state::path("session.toml")
+            .and_then(|path| Ok((comic::Session::load(&path)?, path)));
         let (session, session_path, state_error) = match state {
             Ok((session, path)) => (session, Some(path), None),
-            Err(e) => (comic::Session::default(), comic::location().ok(), Some(e)),
+            Err(e) => (
+                comic::Session::default(),
+                crate::state::path("session.toml").ok(),
+                Some(e),
+            ),
         };
+        let appearance = theme::Appearance::load();
+        let theme = appearance.as_ref().map(|a| a.theme).unwrap_or_default();
+        theme::apply_theme(ctx, theme);
         let mut app = Self {
             session,
             session_path,
@@ -94,12 +101,16 @@ impl Viewer {
             loading: false,
             info: true,
             theme,
+            picker: None,
             language: Language::default(),
         };
         if let Some(path) = start {
             app.set_source(Some(path));
         } else if let Some(path) = app.session.active.clone() {
             app.open_source(Some(path), FolderMode::Comic);
+        }
+        if let Err(error) = appearance {
+            app.error = Some(error.context(Text::pair("外观主题", "Appearance themes")));
         }
         if let Some(error) = state_error {
             app.error = Some(error.context(Text::pair(
@@ -417,17 +428,18 @@ impl Viewer {
     fn toolbar(&mut self, root: &mut egui::Ui) -> bool {
         let ctx = &root.ctx().clone();
         let mut actual_size = false;
-        let p = self.theme.palette();
+        let p = self.theme.bar_palette();
         let previous_language = self.language;
-        let mut theme_changed = false;
         egui::Panel::top("toolbar")
             .exact_size(42.0)
             .frame(theme::toolbar_frame(p))
             .show(root, |ui| {
+                theme::paint_band(ui, self.theme, ui.max_rect().expand2(vec2(12., 0.)));
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    theme_changed =
-                        theme::toolbar_preferences(ui, &mut self.language, &mut self.theme, p);
+                    if theme::toolbar_preferences(ui, &mut self.language, p) {
+                        self.picker = Some(theme::Picker::new(self.theme));
+                    }
                     ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
                         egui::ScrollArea::horizontal()
                             .id_salt("toolbar actions")
@@ -444,9 +456,6 @@ impl Viewer {
             });
         if previous_language != self.language {
             theme::install_fonts(ctx, self.language);
-        }
-        if theme_changed {
-            theme::apply_theme(ctx, self.theme);
         }
         actual_size
     }
@@ -576,11 +585,12 @@ impl Viewer {
 
     fn status(&self, root: &mut egui::Ui) {
         let ctx = &root.ctx().clone();
-        let p = self.theme.palette();
+        let p = self.theme.bar_palette();
         egui::Panel::bottom("status")
             .exact_size(28.0)
             .frame(theme::status_frame(p))
             .show(root, |ui| {
+                theme::paint_band(ui, self.theme, ui.max_rect().expand2(vec2(12., 0.)));
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                     ui.label(
                         RichText::new(concat!("v", env!("CARGO_PKG_VERSION")))
@@ -1060,6 +1070,7 @@ impl Viewer {
                 reader.actual_size();
             }
             egui::Panel::top("chapter navigation").show(root, |ui| {
+                theme::paint_band(ui, self.theme, ui.max_rect().expand2(vec2(8., 3.)));
                 ui.horizontal(|ui| {
                     if let Some(index) = reader.controls(ui, lang) {
                         self.ticket = self.worker.plan(reader.change(index));
@@ -1081,6 +1092,7 @@ impl Viewer {
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE.fill(p.canvas_bg))
                 .show(root, |ui| {
+                    theme::paint_canvas(ui, self.theme);
                     reader.show(ui, self.language, &self.worker, &mut self.ticket);
                 });
             if let Some(b) = reader.bookmark()
@@ -1094,6 +1106,7 @@ impl Viewer {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(p.canvas_bg))
             .show(root, |ui| {
+                theme::paint_canvas(ui, self.theme);
                 let (rect, response) =
                     ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
                 if !rect.is_positive() {
@@ -1317,7 +1330,9 @@ impl Viewer {
 
 impl eframe::App for Viewer {
     fn raw_input_hook(&mut self, ctx: &Context, input: &mut egui::RawInput) {
-        if let Content::Comic(reader) = &self.content {
+        if self.picker.is_none()
+            && let Content::Comic(reader) = &self.content
+        {
             reader.route_wheel(ctx, input);
         }
     }
@@ -1333,10 +1348,12 @@ impl eframe::App for Viewer {
                 .iter()
                 .find_map(|file| file.path.clone())
         });
-        if let Some(path) = path {
+        if self.picker.is_none()
+            && let Some(path) = path
+        {
             self.set_source(Some(path));
         }
-        if !ctx.egui_wants_keyboard_input() {
+        if self.picker.is_none() && !ctx.egui_wants_keyboard_input() {
             let (open, folder, fit, next, previous) = ctx.input(|i| {
                 (
                     i.key_pressed(Key::O) && i.modifiers.command,
@@ -1363,6 +1380,27 @@ impl eframe::App for Viewer {
         self.status(root);
         self.sidebar(root);
         self.canvas(root, actual_size);
+        if let Some(picker) = &mut self.picker {
+            match picker.show(ctx, self.language) {
+                theme::PickerAction::Open => {}
+                theme::PickerAction::Cancel => self.picker = None,
+                theme::PickerAction::Apply(mode) => {
+                    self.picker = None;
+                    if self.theme != mode {
+                        match (theme::Appearance { theme: mode }).save() {
+                            Ok(()) => {
+                                self.theme = mode;
+                                theme::apply_theme(ctx, mode);
+                            }
+                            Err(error) => {
+                                self.error =
+                                    Some(error.context(Text::pair("外观主题", "Appearance themes")))
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if let Some(at) = self.save_after {
             if at <= Instant::now() {
                 self.flush_session();

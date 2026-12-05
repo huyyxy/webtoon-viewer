@@ -1,6 +1,6 @@
 mod session;
 mod view;
-pub use session::{Bookmark, Session, location};
+pub use session::{Bookmark, Session};
 pub use view::Reader;
 
 use crate::i18n::Text;
