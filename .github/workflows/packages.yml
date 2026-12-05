@@ -1,5 +1,6 @@
 name: Build and smoke-test packages
 on:
+  workflow_dispatch:
   push:
     tags: ['v*']
 
@@ -70,23 +71,43 @@ jobs:
           if-no-files-found: error
 
   site:
-    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created
+    if: always() && (needs.packages.result == 'success' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     needs: packages
+    permissions:
+      actions: read
+      contents: read
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Select tested installers for this version
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')
+          run="$GITHUB_RUN_ID"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            run=$(gh run list --workflow packages.yml --branch "$tag" --event push --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+            [[ "$run" =~ ^[0-9]+$ ]]
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.release.outputs.run }}
           pattern: Webtoon-Viewer-*
           merge-multiple: true
           path: installers
       - name: Bundle tested installers with the download site
-        run: python3 web/build.py --tag "$GITHUB_REF_NAME" --packages installers
+        run: python3 web/build.py --tag "${{ steps.release.outputs.tag }}" --packages installers
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist/site
 
   deploy:
+    if: always() && needs.site.result == 'success'
     needs: site
     runs-on: ubuntu-latest
     permissions:

@@ -19,25 +19,37 @@
   </header>
   <main>
     <section class="hero" aria-labelledby="product">
-      <div class="intro"><h1 id="product" lang="en">Webtoon <span>Viewer</span></h1>
-        <p class="lead">$lead</p>
-        <p class="details">$details</p>
-        <a class="primary" href="#downloads">$choose <span aria-hidden="true">↓</span></a>
+      <div class="showcase">
+        <div class="intro">
+          <p class="platforms" dir="ltr">macOS <span> / </span> Windows</p>
+          <h1 id="product">$lead</h1>
+          <p class="details">$details</p>
+          <a class="primary" href="#downloads">$choose <span aria-hidden="true">↓</span></a>
+        </div>
+        <img class="reader-preview" src="./mango-pageant.webp" width="1600" height="1058" alt="$reader_alt">
       </div>
-      <figure class="folder-example">
-        <figcaption>$caption</figcaption>
-        <pre dir="ltr"><strong><bdi>$comic</bdi>/</strong>
-├── <em><bdi>$chapter_one</bdi>/</em>
-│   ├── 1.jpg
-│   ├── 2.webp
-│   └── 10.png
-└── <em><bdi>$chapter_two</bdi>/</em>
-    └── <bdi>$long_image</bdi>.jpeg</pre>
-      </figure>
+      <ul class="features">
+        <li>
+          <strong class="metric" dir="ltr">CBZ / ZIP</strong>
+          <h2>$archives</h2>
+          <p class="chapter-list"><bdi>${chapter_one}/</bdi> · <bdi>${chapter_two}.cbz</bdi> · <bdi>${chapter_ten}.zip</bdi></p>
+        </li>
+        <li>
+          <strong class="metric">$language_count</strong>
+          <h2>$locales</h2>
+          <p>$language_examples</p>
+        </li>
+        <li>
+          <div class="palette"><strong class="metric">14</strong><span class="swatches" aria-hidden="true"></span></div>
+          <h2>$themes</h2>
+          <p>$theme_examples</p>
+        </li>
+      </ul>
     </section>
     <section id="downloads" aria-labelledby="download-title">
       <div class="download-heading"><h2 id="download-title">$downloads</h2><span class="version">$tag</span></div><p>$guidance</p>
       <div class="cards">$cards</div>
+      <p class="other-formats">$other_formats</p>
     </section>
   </main>
   <footer><strong lang="en">Webtoon Viewer</strong><span>$tag</span></footer>

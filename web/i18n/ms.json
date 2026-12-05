@@ -1,15 +1,18 @@
 {
   "name": "Bahasa Melayu",
   "downloads": "Muat turun aplikasi desktop",
-  "lead": "Buka folder komik dan baca bab demi bab.",
-  "details": "Imej PNG, JPEG dan WebP dipaparkan secara berterusan pada lebar yang sama, mengikut susunan semula jadi nama fail. Apabila komik dibuka semula, bacaan disambung dari kedudukan terakhir. Anda juga boleh melihat imej tunggal, slaid patologi dan imej DICOM skala kelabu.",
+  "lead": "Buka arkib komik dan terus membaca.",
+  "details": "Imej PNG, JPEG dan WebP dipaparkan secara berterusan pada lebar yang sama, mengikut susunan semula jadi nama fail. Apabila komik dibuka semula, bacaan disambung dari kedudukan terakhir.",
   "choose": "Pilih platform",
-  "caption": "Buka folder seluruh komik atau terus buka satu bab",
-  "comic": "Tajuk komik",
   "chapter": "Bab {n}",
-  "long_image": "Imej panjang",
   "guidance": "Pilih pemasang yang sepadan dengan sistem pengendalian dan pemproses anda.",
   "download": "Muat turun {ext}",
   "preview": "Pratonton",
-  "local_preview": "Pratonton setempat"
+  "local_preview": "Pratonton setempat",
+  "other_formats": "Anda juga boleh melihat imej tunggal, slaid patologi dan imej DICOM skala kelabu.",
+  "archives": "Gabungkan folder dan arkib dalam satu komik",
+  "locales": "Pilihan bahasa dan wilayah luar talian",
+  "themes": "Tema pembaca",
+  "reader_alt": "Paparan pembaca bertema emas mangga dengan komik enam peserta ratu cantik di atas pentas dalam busana pelbagai etnik Asia.",
+  "theme_examples": "Siang · Malam · Dopamin · Palet Tibet"
 }

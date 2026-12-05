@@ -1,15 +1,18 @@
 {
   "name": "Tiếng Việt",
   "downloads": "Tải ứng dụng máy tính",
-  "lead": "Mở thư mục truyện và đọc lần lượt từng chương.",
-  "details": "Ảnh PNG, JPEG và WebP được sắp xếp theo thứ tự tự nhiên của tên tệp và hiển thị nối tiếp với cùng chiều rộng. Khi mở lại truyện, bạn có thể đọc tiếp từ vị trí đã dừng. Bạn cũng có thể xem ảnh riêng lẻ, tiêu bản bệnh học và ảnh DICOM thang xám.",
+  "lead": "Mở tệp nén và đọc truyện ngay.",
+  "details": "Ảnh PNG, JPEG và WebP được sắp xếp theo thứ tự tự nhiên của tên tệp và hiển thị nối tiếp với cùng chiều rộng. Khi mở lại truyện, bạn có thể đọc tiếp từ vị trí đã dừng.",
   "choose": "Chọn nền tảng",
-  "caption": "Mở thư mục của cả bộ truyện hoặc mở trực tiếp một chương",
-  "comic": "Tên truyện",
   "chapter": "Chương {n}",
-  "long_image": "Ảnh dài",
   "guidance": "Chọn bộ cài phù hợp với hệ điều hành và bộ xử lý của bạn.",
   "download": "Tải {ext}",
   "preview": "Xem trước",
-  "local_preview": "Xem trước trên máy"
+  "local_preview": "Xem trước trên máy",
+  "other_formats": "Bạn cũng có thể xem ảnh riêng lẻ, tiêu bản bệnh học và ảnh DICOM thang xám.",
+  "archives": "Đặt thư mục và tệp nén chung trong một bộ truyện",
+  "locales": "Tùy chọn ngôn ngữ và khu vực dùng ngoại tuyến",
+  "themes": "Giao diện đọc truyện",
+  "reader_alt": "Trình đọc dùng giao diện Vàng xoài, hiển thị truyện tranh về sáu thí sinh mặc trang phục của các dân tộc châu Á trên sân khấu sắc đẹp.",
+  "theme_examples": "Ban ngày · Ban đêm · Dopamine · Bảng màu Tây Tạng"
 }

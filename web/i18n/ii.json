@@ -2,14 +2,17 @@
   "name": "ꆈꌠꁱꂷ",
   "downloads": "ꄯꒉꁱꄩꇁ",
   "lead": "ꁱꀕꁱꂷꄯꒉꊐꅍꁱꁉꄉꍈꇬꍈꅲ。",
-  "details": "PNG、JPEG ꌋꆀ WebP ꒌꁱꄯꒉꂓꌋꆀꃷꁨꈴꈜꌠꄉ，ꈚꐨꀉꒉꀉꄸꐯꌠꃅꄜꅐ。ꉈꑴꁱꁉꇬꂴꇬꄯꒉꅲꐨꇬꄉꅲ。ꒌꁱꋍꂷ、ꆅꍤꄻꁰꒌꌋꆀꆈꋧ DICOM ꁰꒌꉜꄐ。",
+  "details": "PNG、JPEG ꌋꆀ WebP ꒌꁱꄯꒉꂓꌋꆀꃷꁨꈴꈜꌠꄉ，ꈚꐨꀉꒉꀉꄸꐯꌠꃅꄜꅐ。ꉈꑴꁱꁉꇬꂴꇬꄯꒉꅲꐨꇬꄉꅲ。",
   "choose": "ꌬꅍꎷ",
-  "caption": "ꁱꀕꁱꂷꄯꒉꊐꅍꎷ，ꅀꍈꋍꍈꁱꁉ",
-  "comic": "ꁱꀕꁱꂷꂓ",
   "chapter": "ꍈ {n}",
-  "long_image": "ꁰꒌꀑꌊ",
   "guidance": "ꌬꅍꌋꆀꄻꅍꈴꈜꄉꄯꒉꎷ。",
   "download": "{ext} ꁱꄩꇁ",
   "preview": "ꂴꇬꉜ",
-  "local_preview": "ꋋꇬꂴꇬꉜ"
+  "local_preview": "ꋋꇬꂴꇬꉜ",
+  "other_formats": "ꒌꁱꋍꂷ、ꆅꍤꄻꁰꒌꌋꆀꆈꋧ DICOM ꁰꒌꉜꄐ。",
+  "archives": "ꄯꒉꊐꅍ · CBZ · ZIP",
+  "locales": "ꅇꂷ ꌋꆀ ꃅꄷ",
+  "themes": "ꐛꄟ",
+  "reader_alt": "Webtoon Viewer ꁱꀕꁱꂷꒌꁱ",
+  "theme_examples": "ꃅꑍ · ꈊꃀ · Dopamine · ꀒꎼꐛꄟ"
 }

@@ -79,6 +79,7 @@ def build():
     args.output.mkdir(parents=True, exist_ok=True)
     shutil.copy2(WEB / "style.css", args.output / "style.css")
     shutil.copy2(ROOT / "assets/bitpath.png", args.output / "icon.png")
+    shutil.copy2(WEB / "mango-pageant.webp", args.output / "mango-pageant.webp")
     template = Template((WEB / "index.html").read_text(encoding="utf-8"))
     catalogs = load_catalogs()
     for locale, messages in catalogs.items():
@@ -90,6 +91,10 @@ def build():
                 f'<li><a href="./{code}.html" hreflang="{code}" lang="{code}"'
                 f' dir="auto"{current}>{escape(catalog["name"])}</a></li>'
             )
+        examples = " · ".join(
+            f'<bdi lang="{code}">{escape(catalogs[code]["name"])}</bdi>'
+            for code in dict.fromkeys(("en-US", "zh-CN", locale))
+        )
         tag = f"<bdi>v{version}</bdi>"
         if not args.tag:
             tag += f' · {copy["preview"]}'
@@ -97,6 +102,8 @@ def build():
             copy, locale=locale, direction="rtl" if locale in {"ug", "kk-Arab"} else "ltr",
             filename=f"{locale}.html", language_links="\n".join(links), tag=tag,
             chapter_one=copy["chapter"].format(n=1), chapter_two=copy["chapter"].format(n=2),
+            chapter_ten=copy["chapter"].format(n=10), language_count=len(catalogs),
+            language_examples=examples,
             cards=download_cards(packages, args.tag, copy),
         )
         (args.output / f"{locale}.html").write_text(page, encoding="utf-8")

@@ -1,15 +1,18 @@
 {
   "name": "English (US)",
   "downloads": "Desktop downloads",
-  "lead": "Open a comic folder and read chapter by chapter.",
-  "details": "Scroll through PNG, JPEG, and WebP images at a consistent width, in natural filename order. Reopen a comic to pick up where you left off. You can also view individual images, pathology slides, and grayscale DICOM images.",
+  "lead": "Drop in a comic. Pick up where you left off.",
+  "details": "Open a folder, CBZ or ZIP and scroll through each chapter as one continuous strip. When you come back, the reader takes you to the same spot on the page.",
   "choose": "Choose your platform",
-  "caption": "Open the folder for a whole comic or go straight to a chapter",
-  "comic": "Comic title",
   "chapter": "Chapter {n}",
-  "long_image": "Long image",
   "guidance": "Choose the installer for your operating system and processor.",
   "download": "Download {ext}",
   "preview": "Preview",
-  "local_preview": "Local preview"
+  "local_preview": "Local preview",
+  "other_formats": "You can also view individual images, pathology slides, and grayscale DICOM images.",
+  "archives": "Read folders and archives side by side",
+  "locales": "Offline language and regional options",
+  "themes": "Reader themes",
+  "reader_alt": "The Mango Gold reader displays a comic of six pageant contestants on stage in outfits inspired by their Asian cultures.",
+  "theme_examples": "Daylight, Night, Dopamine, Tibetan palette"
 }

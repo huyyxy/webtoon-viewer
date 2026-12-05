@@ -1,15 +1,18 @@
 {
   "name": "Filipino",
   "downloads": "I-download ang desktop app",
-  "lead": "Buksan ang folder ng komiks at magbasa nang sunod-sunod na kabanata.",
-  "details": "Magkakapareho ang lapad ng magkakasunod na larawang PNG, JPEG at WebP, at nakaayos ang mga ito ayon sa natural na pagkakasunod ng mga pangalan ng file. Pagbukas muli ng komiks, makapagpapatuloy ka kung saan ka tumigil. Maaari ring tingnan ang mga indibidwal na larawan, pathology slide at grayscale na imaheng DICOM.",
+  "lead": "Buksan ang komiks nang hindi ine-extract ang archive.",
+  "details": "Magkakapareho ang lapad ng magkakasunod na larawang PNG, JPEG at WebP, at nakaayos ang mga ito ayon sa natural na pagkakasunod ng mga pangalan ng file. Pagbukas muli ng komiks, makapagpapatuloy ka kung saan ka tumigil.",
   "choose": "Pumili ng platform",
-  "caption": "Buksan ang folder ng buong komiks o dumiretso sa isang kabanata",
-  "comic": "Pamagat ng komiks",
   "chapter": "Kabanata {n}",
-  "long_image": "Mahabang larawan",
   "guidance": "Piliin ang installer para sa iyong operating system at processor.",
   "download": "I-download ang {ext}",
   "preview": "Paunang tingin",
-  "local_preview": "Lokal na paunang tingin"
+  "local_preview": "Lokal na paunang tingin",
+  "other_formats": "Maaari ring tingnan ang mga indibidwal na larawan, pathology slide at grayscale na imaheng DICOM.",
+  "archives": "Pagsamahin ang mga folder at archive sa iisang komiks",
+  "locales": "Mga pagpipiliang wika at rehiyon kahit offline",
+  "themes": "Mga tema ng reader",
+  "reader_alt": "Sa reader na may temang Gintong mangga, makikita ang komiks ng anim na kalahok sa patimpalak na nakasuot ng mga kasuotang mula sa iba’t ibang pangkat etniko sa Asya.",
+  "theme_examples": "Araw · Gabi · Dopamina · Mga kulay ng Tibet"
 }
