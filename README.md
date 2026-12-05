@@ -30,7 +30,7 @@ Choose **Open Folder** or drag the corresponding folder into the window.
 
 Chapters and pages use natural filename order. Numbers are compared by value, so zero-padding is optional. If your library contains several books, select the folder for the book you want to read. When a folder also contains readable DICOM images, the viewer opens the DICOM study first.
 
-![Webtoon Viewer in the Mango Gold theme displaying a comic of six contestants on stage at an Asian beauty pageant](./web/mango-pageant.webp)
+![Webtoon Viewer in the Mango Gold theme displaying a comic of six contestants on stage at an Asian beauty pageant](./assets/mango-pageant-en.webp)
 
 The [sample comic page](./assets/examples/pageant/chapter-01/1.webp) was created with ImageGen. To read it locally, choose **Open Folder** and select [assets/examples/pageant](./assets/examples/pageant).
 
