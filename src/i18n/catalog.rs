@@ -37,6 +37,7 @@ pub(super) fn lookup(language: Language, key: &str, display: bool) -> Option<&'s
         Language::KoreanSouth => catalog!("ko-KR", false),
         Language::Yi => catalog!("ii", false),
         Language::Zhuang => catalog!("za", false),
+        Language::MongolianCyrillic => catalog!("mn-Cyrl", false),
         Language::Japanese => catalog!("ja", false),
         Language::TraditionalChinese => catalog!("zh-Hant", false),
         Language::Indonesian => catalog!("id", false),

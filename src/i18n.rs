@@ -28,10 +28,11 @@ pub enum Language {
     EnglishSingapore,
     ChineseSingapore,
     MalayBrunei,
+    MongolianCyrillic,
 }
 
 impl Language {
-    pub const MENU: [(Self, &'static str); 23] = [
+    pub const MENU: [(Self, &'static str); 24] = [
         (Self::Chinese, "简体中文"),
         (Self::English, "English (US)"),
         (Self::Tibetan, "བོད་ཡིག"),
@@ -55,6 +56,7 @@ impl Language {
         (Self::EnglishSingapore, "English (Singapore)"),
         (Self::ChineseSingapore, "华语（新加坡）"),
         (Self::MalayBrunei, "Bahasa Melayu (Brunei)"),
+        (Self::MongolianCyrillic, "Монгол хэл (кирилл)"),
     ];
 
     pub fn text<'a>(self, chinese: &'a str, english: &'a str) -> &'a str {
