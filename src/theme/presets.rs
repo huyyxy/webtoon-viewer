@@ -11,8 +11,11 @@ pub enum ThemeMode {
     Lime,
     Strawberry,
     Pool,
-    Grape,
-    Mulberry,
+    // Keep the saved appearance keys when a preset changes its display name.
+    #[serde(rename = "grape")]
+    Mango,
+    #[serde(rename = "mulberry")]
+    MidnightBlue,
     Chalk,
     Ochre,
     Mist,
@@ -51,7 +54,7 @@ impl Group {
         use ThemeMode::*;
         match self {
             Self::Basic => &[Day, Night],
-            Self::Dopamine => &[Persimmon, Lime, Strawberry, Pool, Grape, Mulberry],
+            Self::Dopamine => &[Persimmon, Lime, Strawberry, Pool, Mango, MidnightBlue],
             Self::Tibetan => &[Chalk, Ochre, Mist, Clay, Sage, Lapis],
         }
     }
@@ -108,25 +111,25 @@ impl ThemeMode {
                 Dopamine,
                 "草莓乳酪",
                 "Strawberry cream",
-                [0xf5b2d5, 0x8a225a, 0x9c255d, 0xffedbb],
+                [0xff9cc1, 0xfff1e8, 0x89113c, 0xfff1e8],
             ),
             Self::Pool => (
                 Dopamine,
                 "海盐泳池",
                 "Poolside aqua",
-                [0x9ae0e7, 0x193f96, 0x17459e, 0xffa14c],
+                [0x48e7d2, 0xd8fff2, 0x00575d, 0xd8fff2],
             ),
-            Self::Grape => (
+            Self::Mango => (
                 Dopamine,
-                "葡萄软糖",
-                "Grape jelly",
-                [0xcdadee, 0x653785, 0x66338a, 0xd8ed58],
+                "芒果金",
+                "Mango gold",
+                [0xffce35, 0x402439, 0x693021, 0xffe8a1],
             ),
-            Self::Mulberry => (
+            Self::MidnightBlue => (
                 Dopamine,
-                "莓果梅紫",
-                "Midnight berry",
-                [0x38223e, 0x4a2349, 0xf299ba, 0xa8ddf0],
+                "午夜蓝",
+                "Midnight blue",
+                [0x262e9e, 0xdce4ff, 0xd4ff78, 0x293286],
             ),
             Self::Chalk => (
                 Tibetan,

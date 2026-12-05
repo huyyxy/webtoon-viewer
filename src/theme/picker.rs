@@ -373,7 +373,7 @@ mod tests {
         let night = label_origin(&out, "Night");
         let apply_position = label(&out, "Apply theme");
         for (tab, card) in [
-            ("Dopamine", "Midnight berry"),
+            ("Dopamine", "Midnight blue"),
             ("Tibetan palette", "Night lapis"),
         ] {
             let (action, _) = frame(click(label(&out, tab)));
@@ -423,6 +423,16 @@ mod tests {
             crate::state::read::<super::super::Appearance>(&preferences)?.theme,
             ThemeMode::Night
         );
+        for (key, theme) in [
+            ("grape", ThemeMode::Mango),
+            ("mulberry", ThemeMode::MidnightBlue),
+        ] {
+            std::fs::write(&preferences, format!("theme = '{key}'"))?;
+            assert_eq!(
+                crate::state::read::<super::super::Appearance>(&preferences)?.theme,
+                theme
+            );
+        }
         for group in [Group::Basic, Group::Dopamine, Group::Tibetan] {
             for &theme in group.themes() {
                 assert!(theme.group() == group);
