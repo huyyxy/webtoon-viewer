@@ -2,13 +2,13 @@
 
 [English](README.md) · **简体中文**
 
-Webtoon Viewer 是 macOS 和 Windows 上的本地条漫阅读器。打开漫画文件夹即可逐话连续阅读，下次启动时回到上次读到的画面。项目从 BitPath Viewer 派生，也支持单图、PNG 掩膜、全视野病理切片和灰阶 DICOM。
+Webtoon Viewer 是 macOS 和 Windows 上的本地条漫阅读器。打开漫画文件夹或 CBZ/ZIP 压缩包即可连续阅读，下次启动时回到上次读到的画面。项目从 BitPath Viewer 派生，也支持单图、PNG 掩膜、全视野病理切片和灰阶 DICOM。
 
 点击工具栏右上角的地球图标可切换界面语言。除简体中文、英文外，还支持藏文、维吾尔文、哈萨克文（阿拉伯字母）、中国朝鲜语、朝鲜文化语、韩国标准语、彝文、壮文、日语、繁体中文、印度尼西亚语、马来语、泰语、越南语、菲律宾语、缅甸语、高棉语、老挝语和蒙古语（西里尔字母）。新加坡英语（en-SG）、新加坡华语（zh-SG，简体）和文莱马来语（ms-BN）可独立选择。译文和字体均随程序提供，可离线使用。
 
 ## 漫画目录结构
 
-**一部漫画一个目录，一话一个子目录，图片直接放在话目录里。** 一话可以只有一张长图，也可以有多张图片；同一话可混用 PNG、JPG/JPEG 和 WebP。
+一部漫画的目录中可以混放章节文件夹和 CBZ/ZIP 压缩包。使用文件夹保存一话时，将图片直接放在该文件夹内。 一话可以只有一张长图，也可以有多张图片；同一话可混用 PNG、JPG/JPEG 和 WebP。
 
 ```text
 漫画名/
@@ -71,7 +71,7 @@ cargo run --locked -- assets/bitpath.png      # 查看项目自带的单图
 cargo run --locked -- --inspect assets/bitpath.png
 ```
 
-`--inspect` 在终端检查影像文件；传入目录时走 DICOM 检查流程。开发环境读取依赖 OpenSlide 的厂商切片需要 OpenSlide 4。macOS 可用 `brew install openslide`，Windows 将 x64 运行库放在可执行文件旁。打包脚本会将该运行库放入安装包。
+`--inspect` 用于检查单图、病理切片、DICOM 文件或 DICOM 检查目录。漫画目录和 CBZ/ZIP 压缩包请用桌面阅读器打开。开发环境读取依赖 OpenSlide 的厂商切片需要 OpenSlide 4。macOS 可用 `brew install openslide`，Windows 将 x64 运行库放在可执行文件旁。打包脚本会将该运行库放入安装包。
 
 ```sh
 cargo fmt --check
@@ -82,7 +82,7 @@ open "dist/Webtoon Viewer.app"
 
 最后两条命令在 Mac 上执行，生成并打开适用于本机架构的应用。要同时生成 DMG，运行 `bash scripts/package-macos.sh`。Windows 使用 PowerShell 7、NSIS 和 [Windows 打包脚本](scripts/package-windows.ps1)。两端打包均需要 Python 3，产物写入 `dist/`。
 
-推送与项目版本一致的新 `vMAJOR.MINOR.PATCH` 标签时，CI 会构建并测试 Apple Silicon、Intel Mac 和 Windows x64 安装包，再将安装包和下载页部署到 GitHub Pages。Pages 发布源应设为 **GitHub Actions**，部署环境须允许发布标签。本地预览可运行 `python3 web/build.py`，然后打开 `dist/site/index.html`。[发布工作流](.github/workflows/packages.yml)
+推送与项目版本一致的新 `vMAJOR.MINOR.PATCH` 标签时，CI 会构建并测试 Apple Silicon、Intel Mac 和 Windows x64 安装包，再将安装包和下载页部署到 GitHub Pages。Pages 发布源应设为 **GitHub Actions**，部署环境须允许发布标签和 `main` 分支。仅更新网站时，在 `main` 上手动运行同一工作流即可。它会按 `Cargo.toml` 中的版本号，复用对应标签最近一次成功构建的安装包，前提是该次构建的产物仍可下载。本地预览可运行 `python3 web/build.py`，然后打开 `dist/site/index.html`。[发布工作流](.github/workflows/packages.yml)
 
 ## 代码入口
 

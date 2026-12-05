@@ -1,19 +1,20 @@
 # Format coverage and known issues
 
-## Comic folders
+## Comic folders and archives
 
-The desktop **Open Folder** action, folder drops and startup directory arguments use the same routing. A readable DICOM study takes precedence, including an extensionless image in a nested folder. Otherwise the reader looks for pages in the selected directory or its immediate chapter subdirectories. The terminal `--inspect` command scans directories for DICOM.
+The desktop **Open Folder** action, folder drops and startup directory arguments use the same routing. A readable DICOM study takes precedence, including an extensionless image in a nested folder. Otherwise the reader looks for chapter folders and CBZ/ZIP archives directly inside the selected directory. If neither is found, it treats loose page images in that directory as one chapter. The terminal `--inspect` command scans directories for DICOM.
 
 | Input or condition | Current behavior |
 | --- | --- |
 | Chapter layout | PNG, JPG/JPEG and WebP pages can be mixed. Extensions are case-insensitive. Hidden entries whose names begin with a dot are skipped. A chapter can consist of one tall image. TIFF uses the slide viewer through **Open File**. |
-| Ordering | Chapters and pages are sorted by filename, comparing runs of ASCII digits numerically. If chapter subfolders contain pages, loose images in the book root are skipped. |
+| Ordering | Chapters and pages are sorted by filename, comparing runs of ASCII digits numerically. If the book contains chapter folders or archives, loose images in its root are skipped. |
+| CBZ and ZIP | Each archive is one chapter. PNG, JPEG and WebP entries may be nested and are ordered naturally by path component. Stored and Deflate-compressed entries are supported. Encrypted entries cannot be read. Each image file inside the archive is limited to 256 MiB after decompression, before image decoding. |
 | Comic decode budget | Up to 67,108,864 pixels and 256 MiB of decoded samples per source page. The reader keeps one decoded source page and paints bands around the viewport. A failed page displays its filename and error in place. |
 | Display resolution | The layout uses the oriented source dimensions. Bands from images wider than 2,048 pixels are downsampled for display, including at the Actual Size layout width. |
 | Single-image and DICOM budgets | An individual raster image or a single DICOM frame is limited to 16,777,216 pixels. The DICOM object size limit is 384 MiB. |
-| Bookmarks | Stored under `~/Library/Application Support/webtoon-viewer/session.toml` on macOS or `%LOCALAPPDATA%\webtoon-viewer\session.toml` on Windows. The key is the opened root path. Moving or renaming the book changes that key. |
+| Bookmarks | Stored under `~/Library/Application Support/webtoon-viewer/session.toml` on macOS or `%LOCALAPPDATA%\webtoon-viewer\session.toml` on Windows. The key is the opened root path. For an archived chapter, the bookmark includes the full page path inside the archive and the relative position within that page. Moving or renaming the book changes that key. |
 
-Run `cargo test --locked` to check mixed formats, a 105-page chapter, DICOM-first folder routing, gap-free layout, cursor-centered wheel zoom and reading position after a restart or resize. These tests exercise reader logic and simulated GUI input. The packaged executable checks below exercise the single-image and pathology readers.
+Run `cargo test --locked` to check mixed formats, a 105-page chapter, mixed folder/archive ordering, resuming within a nested archive page, DICOM-first folder routing, gap-free layout, cursor-centered wheel zoom and reading position after a restart or resize. These tests exercise reader logic and simulated GUI input. The packaged executable checks below exercise the single-image and pathology readers.
 
 ## Inherited imaging coverage
 
@@ -51,6 +52,8 @@ The oblique CT fixture puts filenames, instance numbers, and Z coordinates in a 
 A 2,318 × 3,056 DX image with 12 stored bits also passed. Its Explicit VR Little Endian header contained zeroed VR bytes in top-level short-form elements. The reader recovers those fields in memory and rejects truncated pixel data.
 
 ## Package checks
+
+Release CI mounts the Apple Silicon and Intel DMGs and silently installs the Windows x64 package. On all three platforms it runs the packaged executable against image, slide and DICOM fixtures using `--inspect`.
 
 The upstream macOS baseline ran the executable from a mounted DMG with network and Homebrew library access blocked. A separate Metal window check confirmed CT slice changes and orientation labels. The cross-built Windows x64 installer passed integrity and contents checks. The baseline left Windows offline GUI testing, real enhanced multiframe studies, and cross-platform comparisons with reference viewers open.
 
