@@ -1,0 +1,15 @@
+{
+  "name": "简体中文",
+  "downloads": "客户端下载",
+  "lead": "打开漫画文件夹，逐话往下读。",
+  "details": "PNG、JPEG 和 WebP 按文件名自然排序，等宽连续显示。下次打开，回到上次读到的位置。也可查看单图、病理切片和灰阶 DICOM。",
+  "choose": "选择平台下载",
+  "caption": "选择整部漫画目录，或直接打开其中一话",
+  "comic": "漫画名",
+  "chapter": "第{n}话",
+  "long_image": "长图",
+  "guidance": "按操作系统和处理器选择安装包。",
+  "download": "下载 {ext}",
+  "preview": "预览",
+  "local_preview": "本地预览"
+}

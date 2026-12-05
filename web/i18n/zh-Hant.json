@@ -1,0 +1,15 @@
+{
+  "name": "繁體中文",
+  "downloads": "下載桌面版",
+  "lead": "開啟漫畫資料夾，逐話往下讀。",
+  "details": "PNG、JPEG 和 WebP 圖片依檔名自然排序，以相同寬度連續顯示。下次開啟時會回到上次閱讀的位置。也可檢視單張圖片、病理切片和灰階 DICOM 影像。",
+  "choose": "選擇下載平台",
+  "caption": "選擇整部漫畫的資料夾，或直接開啟其中一話",
+  "comic": "漫畫名稱",
+  "chapter": "第{n}話",
+  "long_image": "長圖",
+  "guidance": "依作業系統和處理器選擇安裝檔。",
+  "download": "下載 {ext}",
+  "preview": "預覽",
+  "local_preview": "本機預覽"
+}

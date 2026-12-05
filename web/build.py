@@ -1,17 +1,53 @@
 """Build the static download page from the checked-out version and its installers."""
 import argparse
+import json
 import re
 import shutil
+from html import escape
 from pathlib import Path
 from string import Template
 
 WEB = Path(__file__).resolve().parent
 ROOT = WEB.parent
 PLATFORMS = [
-    ("macOS", "Apple Silicon · M 系列芯片", "aarch64-apple-darwin.dmg"),
-    ("macOS", "Intel · x86_64 处理器", "x86_64-apple-darwin.dmg"),
-    ("Windows", "64 位 · x86_64 处理器", "x86_64-pc-windows-msvc-Setup.exe"),
+    ("macOS", "Apple Silicon · arm64", "aarch64-apple-darwin.dmg"),
+    ("macOS", "Intel · x86_64", "x86_64-apple-darwin.dmg"),
+    ("Windows", "x86_64", "x86_64-pc-windows-msvc-Setup.exe"),
 ]
+
+
+# Regional editions share their base copy and override local usage.
+BASE = {"en-SG": "en-US", "ms-BN": "ms", "zh-SG": "zh-CN"}
+
+
+def filename(locale):
+    return "index.html" if locale == "zh-CN" else f"{locale}.html"
+
+
+def load_catalogs():
+    catalogs = {
+        path.stem: json.loads(path.read_text(encoding="utf-8"))
+        for path in sorted((WEB / "i18n").glob("*.json"))
+    }
+    for locale, base in BASE.items():
+        catalogs[locale] = {**catalogs[base], **catalogs[locale]}
+    for locale, messages in catalogs.items():
+        if messages.keys() != catalogs["zh-CN"].keys() or not all(messages.values()):
+            raise ValueError(f"Incomplete web translations for {locale}")
+    return catalogs
+
+
+def download_cards(packages, tag, messages):
+    cards = []
+    for system, cpu, name in packages:
+        label = f'<strong dir="ltr">{system}</strong><small dir="ltr">{cpu}</small>'
+        if tag:
+            extension = Path(name).suffix[1:].upper()
+            action = messages["download"].format(ext=f"<bdi>{extension}</bdi>")
+            cards.append(f'<a class="card" href="./downloads/{tag}/{name}">{label}<b>{action} ↓</b></a>')
+        else:
+            cards.append(f'<div class="card">{label}<b>{messages["local_preview"]}</b></div>')
+    return "\n".join(cards)
 
 
 def build():
@@ -26,10 +62,10 @@ def build():
     if bool(args.tag) != bool(args.packages):
         parser.error("--tag and --packages must be supplied together")
 
-    cards = []
+    packages = []
     for system, cpu, suffix in PLATFORMS:
         name = f"Webtoon-Viewer-{version}-{suffix}"
-        label = f"<strong>{system}</strong><small>{cpu}</small>"
+        packages.append((system, cpu, name))
         if args.packages:
             source = args.packages / name
             if not source.is_file() or not source.stat().st_size:
@@ -37,16 +73,30 @@ def build():
             destination = args.output / "downloads" / args.tag
             destination.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, destination / name)
-            extension = source.suffix[1:].upper()
-            cards.append(f'<a class="card" href="./downloads/{args.tag}/{name}">{label}<b>下载 {extension} ↓</b></a>')
-        else:
-            cards.append(f'<div class="card">{label}<b>本地预览</b></div>')
     args.output.mkdir(parents=True, exist_ok=True)
     shutil.copy2(WEB / "style.css", args.output / "style.css")
     shutil.copy2(ROOT / "assets/bitpath.png", args.output / "icon.png")
     template = Template((WEB / "index.html").read_text(encoding="utf-8"))
-    page = template.substitute(tag=args.tag or f"v{version} · 预览", cards="\n".join(cards))
-    (args.output / "index.html").write_text(page, encoding="utf-8")
+    catalogs = load_catalogs()
+    for locale, messages in catalogs.items():
+        copy = {key: escape(value) for key, value in messages.items()}
+        links = []
+        for code, catalog in catalogs.items():
+            current = ' aria-current="page"' if code == locale else ""
+            links.append(
+                f'<li><a href="./{filename(code)}" hreflang="{code}" lang="{code}"'
+                f' dir="auto"{current}>{escape(catalog["name"])}</a></li>'
+            )
+        tag = f"<bdi>v{version}</bdi>"
+        if not args.tag:
+            tag += f' · {copy["preview"]}'
+        page = template.substitute(
+            copy, locale=locale, direction="rtl" if locale in {"ug", "kk-Arab"} else "ltr",
+            filename=filename(locale), language_links="\n".join(links), tag=tag,
+            chapter_one=copy["chapter"].format(n=1), chapter_two=copy["chapter"].format(n=2),
+            cards=download_cards(packages, args.tag, copy),
+        )
+        (args.output / filename(locale)).write_text(page, encoding="utf-8")
 
 
 if __name__ == "__main__":

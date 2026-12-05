@@ -1,0 +1,15 @@
+{
+  "name": "Tiếng Việt",
+  "downloads": "Tải ứng dụng máy tính",
+  "lead": "Mở thư mục truyện và đọc lần lượt từng chương.",
+  "details": "Ảnh PNG, JPEG và WebP được sắp xếp theo thứ tự tự nhiên của tên tệp và hiển thị nối tiếp với cùng chiều rộng. Khi mở lại truyện, bạn có thể đọc tiếp từ vị trí đã dừng. Bạn cũng có thể xem ảnh riêng lẻ, tiêu bản bệnh học và ảnh DICOM thang xám.",
+  "choose": "Chọn nền tảng",
+  "caption": "Mở thư mục của cả bộ truyện hoặc mở trực tiếp một chương",
+  "comic": "Tên truyện",
+  "chapter": "Chương {n}",
+  "long_image": "Ảnh dài",
+  "guidance": "Chọn bộ cài phù hợp với hệ điều hành và bộ xử lý của bạn.",
+  "download": "Tải {ext}",
+  "preview": "Xem trước",
+  "local_preview": "Xem trước trên máy"
+}

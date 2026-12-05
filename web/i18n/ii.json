@@ -1,0 +1,15 @@
+{
+  "name": "ꆈꌠꁱꂷ",
+  "downloads": "ꄯꒉꁱꄩꇁ",
+  "lead": "ꁱꀕꁱꂷꄯꒉꊐꅍꁱꁉꄉꍈꇬꍈꅲ。",
+  "details": "PNG、JPEG ꌋꆀ WebP ꒌꁱꄯꒉꂓꌋꆀꃷꁨꈴꈜꌠꄉ，ꈚꐨꀉꒉꀉꄸꐯꌠꃅꄜꅐ。ꉈꑴꁱꁉꇬꂴꇬꄯꒉꅲꐨꇬꄉꅲ。ꒌꁱꋍꂷ、ꆅꍤꄻꁰꒌꌋꆀꆈꋧ DICOM ꁰꒌꉜꄐ。",
+  "choose": "ꌬꅍꎷ",
+  "caption": "ꁱꀕꁱꂷꄯꒉꊐꅍꎷ，ꅀꍈꋍꍈꁱꁉ",
+  "comic": "ꁱꀕꁱꂷꂓ",
+  "chapter": "ꍈ {n}",
+  "long_image": "ꁰꒌꀑꌊ",
+  "guidance": "ꌬꅍꌋꆀꄻꅍꈴꈜꄉꄯꒉꎷ。",
+  "download": "{ext} ꁱꄩꇁ",
+  "preview": "ꂴꇬꉜ",
+  "local_preview": "ꋋꇬꂴꇬꉜ"
+}

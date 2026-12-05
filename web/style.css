@@ -63,3 +63,23 @@ footer { border-top: 1px solid var(--line); padding: 22px 0; font-size: 13px; }
   .card small { grid-column: 1; }
   .card b { grid-area: 1 / 2 / 3 / 3; align-self: center; margin: 0; }
 }
+header { flex-wrap: wrap; padding-block: 10px; }
+.languages { position: relative; margin-inline-start: auto; }
+.languages summary { cursor: pointer; padding: 8px; }
+.languages ul {
+  position: absolute; z-index: 2; inset-inline-end: 0;
+  width: max-content; max-width: 92vw; max-height: 60vh; overflow-y: auto;
+  list-style: none; margin: 0; padding: 6px; background: var(--paper);
+  border: 1px solid var(--line); border-radius: 8px;
+}
+.languages a { display: block; padding: 5px 12px; }
+.languages a:hover, .languages a:focus-visible, .languages a[aria-current] { background: #fff2be; }
+.card [dir="ltr"] { text-align: match-parent; }
+.intro, .folder-example, .card { min-width: 0; }
+.intro, .card, #downloads h2 { overflow-wrap: anywhere; }
+@media (max-width: 740px) {
+  .languages { position: static; }
+  header { position: relative; }
+  .languages ul { max-width: 100%; }
+  .card { grid-template-columns: minmax(0, 1fr) minmax(0, auto); }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "Filipino",
+  "downloads": "I-download ang desktop app",
+  "lead": "Buksan ang folder ng komiks at magbasa nang sunod-sunod na kabanata.",
+  "details": "Magkakapareho ang lapad ng magkakasunod na larawang PNG, JPEG at WebP, at nakaayos ang mga ito ayon sa natural na pagkakasunod ng mga pangalan ng file. Pagbukas muli ng komiks, makapagpapatuloy ka kung saan ka tumigil. Maaari ring tingnan ang mga indibidwal na larawan, pathology slide at grayscale na imaheng DICOM.",
+  "choose": "Pumili ng platform",
+  "caption": "Buksan ang folder ng buong komiks o dumiretso sa isang kabanata",
+  "comic": "Pamagat ng komiks",
+  "chapter": "Kabanata {n}",
+  "long_image": "Mahabang larawan",
+  "guidance": "Piliin ang installer para sa iyong operating system at processor.",
+  "download": "I-download ang {ext}",
+  "preview": "Paunang tingin",
+  "local_preview": "Lokal na paunang tingin"
+}

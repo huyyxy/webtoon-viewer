@@ -1,38 +1,45 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="$locale" dir="$direction">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="在 macOS 和 Windows 上连续阅读本地条漫，自动记住话数和阅读位置。也支持单图、病理切片和灰阶 DICOM。">
-  <title>Webtoon Viewer · 客户端下载</title>
+  <meta name="description" content="Webtoon Viewer · macOS / Windows · $lead $details">
+  <title>Webtoon Viewer · $downloads</title>
   <link rel="icon" href="./icon.png">
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-  <header><a class="brand" href="./"><img src="./icon.png" alt="">Webtoon Viewer</a><a href="#downloads">客户端下载 ↓</a></header>
+  <header>
+    <a class="brand" href="./$filename" lang="en" dir="ltr"><img src="./icon.png" alt="">Webtoon Viewer</a>
+    <details class="languages">
+      <summary><span aria-hidden="true">🌐</span> $name</summary>
+      <ul>$language_links</ul>
+    </details>
+    <a href="#downloads">$downloads ↓</a>
+  </header>
   <main>
     <section class="hero" aria-labelledby="product">
       <div class="intro"><h1 id="product" lang="en">Webtoon <span>Viewer</span></h1>
-        <p class="lead">打开漫画文件夹，逐话往下读。</p>
-        <p class="details">PNG、JPEG 和 WebP 按文件名自然排序，等宽连续显示。下次打开，回到上次读到的位置。也可查看单图、病理切片和灰阶 DICOM。</p>
-        <a class="primary" href="#downloads">选择平台下载 <span aria-hidden="true">↓</span></a>
+        <p class="lead">$lead</p>
+        <p class="details">$details</p>
+        <a class="primary" href="#downloads">$choose <span aria-hidden="true">↓</span></a>
       </div>
       <figure class="folder-example">
-        <figcaption>选择整部漫画目录，或直接打开其中一话</figcaption>
-        <pre><strong>漫画名/</strong>
-├── <em>第1话/</em>
+        <figcaption>$caption</figcaption>
+        <pre dir="ltr"><strong><bdi>$comic</bdi>/</strong>
+├── <em><bdi>$chapter_one</bdi>/</em>
 │   ├── 1.jpg
 │   ├── 2.webp
 │   └── 10.png
-└── <em>第2话/</em>
-    └── 长图.jpeg</pre>
+└── <em><bdi>$chapter_two</bdi>/</em>
+    └── <bdi>$long_image</bdi>.jpeg</pre>
       </figure>
     </section>
     <section id="downloads" aria-labelledby="download-title">
-      <div class="download-heading"><h2 id="download-title">客户端下载</h2><span class="version">$tag</span></div><p>按操作系统和处理器选择安装包。</p>
+      <div class="download-heading"><h2 id="download-title">$downloads</h2><span class="version">$tag</span></div><p>$guidance</p>
       <div class="cards">$cards</div>
     </section>
   </main>
-  <footer><strong>Webtoon Viewer</strong><span>$tag</span></footer>
+  <footer><strong lang="en">Webtoon Viewer</strong><span>$tag</span></footer>
 </body>
 </html>

@@ -1,0 +1,15 @@
+{
+  "name": "Bahasa Indonesia",
+  "downloads": "Unduh aplikasi desktop",
+  "lead": "Buka folder komik dan baca bab demi bab.",
+  "details": "Gambar PNG, JPEG, dan WebP ditampilkan bersambung dengan lebar yang sama, mengikuti urutan alami nama berkas. Saat dibuka kembali, komik berlanjut dari posisi baca terakhir. Anda juga dapat melihat gambar tunggal, preparat patologi, dan citra DICOM skala abu-abu.",
+  "choose": "Pilih platform",
+  "caption": "Buka folder seluruh komik atau langsung buka salah satu bab",
+  "comic": "Judul komik",
+  "chapter": "Bab {n}",
+  "long_image": "Gambar panjang",
+  "guidance": "Pilih penginstal yang sesuai dengan sistem operasi dan prosesor Anda.",
+  "download": "Unduh {ext}",
+  "preview": "Pratinjau",
+  "local_preview": "Pratinjau lokal"
+}

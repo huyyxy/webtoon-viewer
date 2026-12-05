@@ -1,0 +1,15 @@
+{
+  "name": "English (US)",
+  "downloads": "Desktop downloads",
+  "lead": "Open a comic folder and read chapter by chapter.",
+  "details": "Scroll through PNG, JPEG, and WebP images at a consistent width, in natural filename order. Reopen a comic to pick up where you left off. You can also view individual images, pathology slides, and grayscale DICOM images.",
+  "choose": "Choose your platform",
+  "caption": "Open the folder for a whole comic or go straight to a chapter",
+  "comic": "Comic title",
+  "chapter": "Chapter {n}",
+  "long_image": "Long image",
+  "guidance": "Choose the installer for your operating system and processor.",
+  "download": "Download {ext}",
+  "preview": "Preview",
+  "local_preview": "Local preview"
+}
