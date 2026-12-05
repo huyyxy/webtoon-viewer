@@ -30,9 +30,9 @@ Webtoon Viewer 是 macOS 和 Windows 上的本地条漫阅读器。打开漫画�
 
 话目录和图片都按文件名自然排序，数字按数值比较。文件名无需补零。若有多部漫画放在同一个书库目录中，打开时请选择具体的漫画目录。目录中同时有可读取的 DICOM 影像时，程序优先打开 DICOM 检查。
 
-![Webtoon Viewer 打开「第1话　篮板快攻」后的真实界面，话选择器下方显示樱木花道抢下篮板并传球的连续分镜](./assets/comic-reader.webp)
+![芒果金主题下的 Webtoon Viewer，漫画中六位身着不同民族礼服的选手同台亮相](./web/mango-pageant.webp)
 
-截图中的[示例漫画页](./assets/examples/slam-dunk/chapter-01/1.webp)由 ImageGen 生成。下载仓库后，点击 **打开文件夹** 并选择 [assets/examples/slam-dunk](./assets/examples/slam-dunk)，即可阅读这段《灌篮高手》同人分镜。
+截图中的[选美大会漫画页](./assets/examples/pageant/chapter-01/1.webp)由 ImageGen 生成。下载仓库后，点击 **打开文件夹** 并选择 [assets/examples/pageant](./assets/examples/pageant)，即可在阅读器中打开这一话。
 
 也可直接拖入或打开一个 CBZ/ZIP 文件。一个包算一话，作品目录可混放 `第1话/`、`第2话.cbz` 和 `第10话.zip`。包内可有子目录，PNG、JPEG、WebP 图片按相对路径逐层自然排序。续读会记住包内完整页路径和图内位置。支持未加密、以 Store 或 Deflate 方式保存的图片条目。
 

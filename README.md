@@ -30,9 +30,9 @@ Choose **Open Folder** or drag the corresponding folder into the window.
 
 Chapters and pages use natural filename order. Numbers are compared by value, so zero-padding is optional. If your library contains several books, select the folder for the book you want to read. When a folder also contains readable DICOM images, the viewer opens the DICOM study first.
 
-![Webtoon Viewer displaying a chapter with the chapter selector above panels of Sakuragi taking a rebound and passing the ball](./assets/comic-reader.webp)
+![Webtoon Viewer in the Mango Gold theme displaying a comic of six contestants on stage at an Asian beauty pageant](./web/mango-pageant.webp)
 
-The [sample page](./assets/examples/slam-dunk/chapter-01/1.webp) is an ImageGen-generated *Slam Dunk* fan comic. In a local checkout, choose **Open Folder** and select [assets/examples/slam-dunk](./assets/examples/slam-dunk) to read it.
+The [sample comic page](./assets/examples/pageant/chapter-01/1.webp) was created with ImageGen. To read it locally, choose **Open Folder** and select [assets/examples/pageant](./assets/examples/pageant).
 
 Open or drop a CBZ/ZIP to read it as one chapter. A series folder can mix chapter folders and archives, such as `Chapter 1/`, `Chapter 2.cbz` and `Chapter 10.zip`. Nested PNG, JPEG and WebP pages are naturally sorted by path component. Bookmarks retain the full member path and position within the page. Stored and Deflate-compressed, unencrypted image entries are supported.
 
