@@ -6,6 +6,8 @@ Webtoon Viewer is a local vertical comic reader for macOS and Windows. Open a co
 
 Use the globe in the upper-right toolbar to switch between Simplified Chinese, English, Tibetan, Uyghur, Kazakh (Arabic script), Korean (China), Korean (North Korea, Munhwaŏ), Korean (South Korea, standard), Sichuan Yi, Zhuang, Japanese, Traditional Chinese (繁體中文), Indonesian, Malay, Thai, Vietnamese, Filipino, Burmese, Khmer, Lao and Mongolian (Cyrillic). Singapore English (en-SG), Singapore Mandarin (zh-SG, Simplified Chinese) and Brunei Malay (ms-BN) have separate menu entries. Translations and fonts are bundled for offline use.
 
+When software gets translated, the major languages of wealthier countries often come first. I believe everyone should be able to open a webtoon, browse its episodes, and pick up where they left off in a language they know well, however many people speak it. I want Webtoon Viewer to support more of Asia’s minority languages so more readers can see their own language in the software they use every day.
+
 ## Comic folder structure
 
 A book folder can contain chapter folders, CBZ/ZIP archives, or both. For an unpacked chapter, put the page images directly in its folder. A chapter can contain a single long image or multiple pages in any mix of PNG, JPG/JPEG and WebP.
