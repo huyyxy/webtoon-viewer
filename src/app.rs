@@ -68,7 +68,7 @@ impl Viewer {
     pub fn new(cc: &eframe::CreationContext<'_>, start: Option<PathBuf>) -> Self {
         let ctx = &cc.egui_ctx;
         let theme = ThemeMode::Night;
-        theme::install_fonts(ctx);
+        theme::install_fonts(ctx, Language::default());
         theme::apply_theme(ctx, theme);
         let state = comic::location().and_then(|path| Ok((comic::Session::load(&path)?, path)));
         let (session, session_path, state_error) = match state {
@@ -101,8 +101,11 @@ impl Viewer {
         } else if let Some(path) = app.session.active.clone() {
             app.open_source(Some(path), FolderMode::Comic);
         }
-        if state_error.is_some() {
-            app.error = state_error;
+        if let Some(error) = state_error {
+            app.error = Some(error.context(Text::pair(
+                "阅读进度读取失败",
+                "Could not load reading progress",
+            )));
         }
         app
     }
@@ -118,7 +121,7 @@ impl Viewer {
         match self
             .session_path
             .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("Missing session path"))
+            .ok_or_else(|| anyhow::anyhow!(Text::pair("缺少进度文件路径", "Missing session path")))
             .and_then(|p| self.session.save(p))
         {
             Ok(()) => self.save_after = None,
@@ -163,8 +166,8 @@ impl Viewer {
             #[cfg(target_os = "macos")]
             let path = dialog
                 .set_title(lang.text(
-                    "打开影像（.svs、.kfb、.tiff、.dcm、.jpg、.png、.webp 等）",
-                    "Open Image (.svs, .kfb, .tiff, .dcm, .jpg, .png, .webp, and more)",
+                    "打开影像（.cbz、.zip、.svs、.kfb、.tiff、.dcm、.jpg、.png、.webp 等）",
+                    "Open Image (.cbz, .zip, .svs, .kfb, .tiff, .dcm, .jpg, .png, .webp, and more)",
                 ))
                 .pick_file();
             #[cfg(not(target_os = "macos"))]
@@ -172,7 +175,7 @@ impl Viewer {
                 let supported = [
                     WSI_EXTENSIONS,
                     &["jpg", "jpeg", "png", "webp"],
-                    &["dcm", "dicom", "ima"],
+                    &["dcm", "dicom", "ima", "cbz", "zip"],
                 ]
                 .concat();
                 dialog
@@ -180,6 +183,7 @@ impl Viewer {
                     .add_filter(lang.text("影像文件", "Image Files"), &supported)
                     .add_filter(lang.text("全片切片", "Whole Slide Images"), WSI_EXTENSIONS)
                     .add_filter("JPEG / PNG / WebP", &["jpg", "jpeg", "png", "webp"])
+                    .add_filter("CBZ / ZIP", &["cbz", "zip"])
                     .add_filter("DICOM", &["dcm", "dicom", "ima"])
                     .add_filter(lang.text("所有文件", "All Files"), &["*"])
                     .pick_file()
@@ -322,6 +326,14 @@ impl Viewer {
                     }
                 }
                 Event::Failure(error) if ticket == self.ticket => {
+                    let error = if error.is::<Text>() {
+                        error
+                    } else {
+                        error.context(Text::pair(
+                            "影像文件无法读取",
+                            "Couldn’t read the image file",
+                        ))
+                    };
                     self.loading = false;
                     self.error = Some(error);
                 }
@@ -402,160 +414,173 @@ impl Viewer {
                 .scale_for_toolbar(factor, ctx.input(|i| i.content_rect()));
         }
     }
-    fn toolbar(&mut self, ctx: &Context) -> bool {
+    fn toolbar(&mut self, root: &mut egui::Ui) -> bool {
+        let ctx = &root.ctx().clone();
         let mut actual_size = false;
-        let lang = self.language;
         let p = self.theme.palette();
+        let previous_language = self.language;
         let mut theme_changed = false;
-        egui::TopBottomPanel::top("toolbar")
-            .exact_height(42.0)
+        egui::Panel::top("toolbar")
+            .exact_size(42.0)
             .frame(theme::toolbar_frame(p))
-            .show(ctx, |ui| {
-                ui.horizontal_centered(|ui| {
+            .show(root, |ui| {
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    if theme::toolbar_button(ui, p, lang.text("打开文件", "Open File"), false, true)
-                        .on_hover_text(format!(
-                            "⌘ / Ctrl + O · JPEG / PNG / WebP / DICOM / {}",
-                            crate::source::WSI_EXTENSIONS.join(" / ")
-                        ))
-                        .clicked()
-                    {
-                        self.open_dialog(false);
-                    }
-                    if theme::toolbar_button(
-                        ui,
-                        p,
-                        lang.text("打开文件夹", "Open Folder"),
-                        false,
-                        true,
-                    )
-                    .on_hover_text(lang.text(
-                        "打开 DICOM 检查、漫画或单话目录",
-                        "Open a DICOM study, comic or chapter folder",
-                    ))
-                    .clicked()
-                    {
-                        self.open_dialog(true);
-                    }
-
-                    if theme::toolbar_button(
-                        ui,
-                        p,
-                        lang.text("关闭", "Close"),
-                        false,
-                        self.path.is_some(),
-                    )
-                    .on_hover_text(lang.text("关闭当前影像", "Close current image"))
-                    .clicked()
-                    {
-                        if self.comic_open
-                            && self.path.as_deref().is_some_and(|p| self.session.close(p))
-                        {
-                            self.save_after = Some(Instant::now());
-                        }
-                        self.set_source(None);
-                    }
-                    ui.add_space(4.0);
-                    theme::toolbar_divider(ui, p);
-                    ui.add_space(4.0);
-                    let has_image = !matches!(self.content, Content::Empty);
-                    if theme::toolbar_button(
-                        ui,
-                        p,
-                        lang.text("适应窗口", "Fit to Window"),
-                        false,
-                        has_image,
-                    )
-                    .on_hover_text("F")
-                    .clicked()
-                    {
-                        self.fit_view();
-                    }
-                    let ready = match &self.content {
-                        Content::Raster(_) => true,
-                        Content::Slide(s) => s.associated_name.is_none() || s.associated.is_some(),
-                        Content::Exam(e) => e.frame.is_some(),
-                        Content::Comic(r) => r.scale(ctx.pixels_per_point()).is_some(),
-                        Content::Empty => false,
-                    };
-
-                    actual_size = theme::toolbar_button(
-                        ui,
-                        p,
-                        lang.text("原始大小", "Actual Size"),
-                        false,
-                        ready,
-                    )
-                    .on_hover_text(lang.text("100% · 按原图像素显示", "100% · Native pixel size"))
-                    .clicked();
-                    if theme::toolbar_button(ui, p, "−", false, has_image)
-                        .on_hover_text(lang.text("缩小", "Zoom out"))
-                        .clicked()
-                    {
-                        self.zoom_view(ctx, 0.8);
-                    }
-                    if theme::toolbar_button(ui, p, "+", false, has_image)
-                        .on_hover_text(lang.text("放大", "Zoom in"))
-                        .clicked()
-                    {
-                        self.zoom_view(ctx, 1.25);
-                    }
-                    if theme::toolbar_button(
-                        ui,
-                        p,
-                        lang.text("信息", "Info"),
-                        self.show_info(),
-                        has_image,
-                    )
-                    .on_hover_text(lang.text("切换右侧检查信息栏", "Show or hide image details"))
-                    .clicked()
-                    {
-                        if let Content::Comic(r) = &mut self.content {
-                            r.info = !r.info;
-                        } else {
-                            self.info = !self.info;
-                        }
-                    }
-                    if let Some(path) = &self.path {
-                        ui.add_space(4.0);
-                        theme::toolbar_divider(ui, p);
-                        ui.add_space(6.0);
-                        let name = path
-                            .file_name()
-                            .unwrap_or(path.as_os_str())
-                            .to_string_lossy();
-                        let max_name_w = (ui.available_width() - 120.0).max(0.0);
-                        ui.scope(|ui| {
-                            ui.set_max_width(max_name_w);
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(name)
-                                        .font(FontId::proportional(12.5))
-                                        .color(p.text_secondary),
-                                )
-                                .truncate(),
+                    theme_changed =
+                        theme::toolbar_preferences(ui, &mut self.language, &mut self.theme, p);
+                    ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
+                        egui::ScrollArea::horizontal()
+                            .id_salt("toolbar actions")
+                            .scroll_bar_visibility(
+                                egui::scroll_area::ScrollBarVisibility::AlwaysHidden,
                             )
-                            .on_hover_text(path.display().to_string());
-                        });
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                        theme_changed =
-                            theme::toolbar_preferences(ui, &mut self.language, &mut self.theme, p);
+                            .show(ui, |ui| {
+                                ui.horizontal_centered(|ui| {
+                                    actual_size = self.toolbar_actions(ui, p);
+                                });
+                            });
                     });
                 });
             });
+        if previous_language != self.language {
+            theme::install_fonts(ctx, self.language);
+        }
         if theme_changed {
             theme::apply_theme(ctx, self.theme);
         }
         actual_size
     }
 
-    fn status(&self, ctx: &Context) {
+    fn toolbar_actions(&mut self, ui: &mut egui::Ui, p: Palette) -> bool {
+        let lang = self.language;
+        if theme::toolbar_button(ui, p, lang.ui_text("打开文件", "Open File"), false, true)
+            .on_hover_text(format!(
+                "⌘ / Ctrl + O · JPEG / PNG / WebP / DICOM / {}",
+                crate::source::WSI_EXTENSIONS.join(" / ")
+            ))
+            .clicked()
+        {
+            self.open_dialog(false);
+        }
+        if theme::toolbar_button(
+            ui,
+            p,
+            lang.ui_text("打开文件夹", "Open Folder"),
+            false,
+            true,
+        )
+        .on_hover_text(lang.ui_text(
+            "打开 DICOM 检查、漫画或单话目录",
+            "Open a DICOM study, comic or chapter folder",
+        ))
+        .clicked()
+        {
+            self.open_dialog(true);
+        }
+
+        if theme::toolbar_button(
+            ui,
+            p,
+            lang.ui_text("关闭", "Close"),
+            false,
+            self.path.is_some(),
+        )
+        .on_hover_text(lang.ui_text("关闭当前影像", "Close current image"))
+        .clicked()
+        {
+            if self.comic_open && self.path.as_deref().is_some_and(|p| self.session.close(p)) {
+                self.save_after = Some(Instant::now());
+            }
+            self.set_source(None);
+        }
+        ui.add_space(4.0);
+        theme::toolbar_divider(ui, p);
+        ui.add_space(4.0);
+        let has_image = !matches!(self.content, Content::Empty);
+        if theme::toolbar_button(
+            ui,
+            p,
+            lang.ui_text("适应窗口", "Fit to Window"),
+            false,
+            has_image,
+        )
+        .on_hover_text("F")
+        .clicked()
+        {
+            self.fit_view();
+        }
+        let ready = match &self.content {
+            Content::Raster(_) => true,
+            Content::Slide(s) => s.associated_name.is_none() || s.associated.is_some(),
+            Content::Exam(e) => e.frame.is_some(),
+            Content::Comic(r) => r.scale(ui.ctx().pixels_per_point()).is_some(),
+            Content::Empty => false,
+        };
+
+        let actual_size =
+            theme::toolbar_button(ui, p, lang.ui_text("原始大小", "Actual Size"), false, ready)
+                .on_hover_text(lang.ui_text("100% · 按原图像素显示", "100% · Native pixel size"))
+                .clicked();
+        if theme::toolbar_button(ui, p, "−", false, has_image)
+            .on_hover_text(lang.ui_text("缩小", "Zoom out"))
+            .clicked()
+        {
+            self.zoom_view(ui.ctx(), 0.8);
+        }
+        if theme::toolbar_button(ui, p, "+", false, has_image)
+            .on_hover_text(lang.ui_text("放大", "Zoom in"))
+            .clicked()
+        {
+            self.zoom_view(ui.ctx(), 1.25);
+        }
+        if theme::toolbar_button(
+            ui,
+            p,
+            lang.ui_text("信息", "Info"),
+            self.show_info(),
+            has_image,
+        )
+        .on_hover_text(lang.ui_text("切换右侧检查信息栏", "Show or hide image details"))
+        .clicked()
+        {
+            if let Content::Comic(r) = &mut self.content {
+                r.info = !r.info;
+            } else {
+                self.info = !self.info;
+            }
+        }
+        if let Some(path) = &self.path {
+            ui.add_space(4.0);
+            theme::toolbar_divider(ui, p);
+            ui.add_space(6.0);
+            let name = path
+                .file_name()
+                .unwrap_or(path.as_os_str())
+                .to_string_lossy();
+            let max_name_w = ui.available_width().clamp(0.0, 320.0);
+            ui.scope(|ui| {
+                ui.set_max_width(max_name_w);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(name)
+                            .font(FontId::proportional(12.5))
+                            .color(p.text_secondary),
+                    )
+                    .truncate(),
+                )
+                .on_hover_text(path.display().to_string());
+            });
+        }
+        actual_size
+    }
+
+    fn status(&self, root: &mut egui::Ui) {
+        let ctx = &root.ctx().clone();
         let p = self.theme.palette();
-        egui::TopBottomPanel::bottom("status")
-            .exact_height(28.0)
+        egui::Panel::bottom("status")
+            .exact_size(28.0)
             .frame(theme::status_frame(p))
-            .show(ctx, |ui| {
+            .show(root, |ui| {
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                     ui.label(
                         RichText::new(concat!("v", env!("CARGO_PKG_VERSION")))
@@ -575,7 +600,7 @@ impl Viewer {
         if self.loading {
             ui.spinner();
             ui.label(
-                RichText::new(lang.text("正在读取影像…", "Loading image…"))
+                RichText::new(lang.ui_text("正在读取影像…", "Loading image…"))
                     .font(status_font.clone())
                     .color(p.text_secondary),
             );
@@ -584,20 +609,22 @@ impl Viewer {
                 RichText::new({
                     let n = exam.index + 1;
                     let total = exam.selection.stack(&exam.catalog).frames.len();
-                    match lang {
-                        Language::Chinese => format!("第 {n} / {total} 帧"),
-                        Language::English => format!("Frame {n} of {total}"),
-                    }
+                    lang.format_ui(
+                        "第 {0} / {1} 帧",
+                        "Frame {0} of {1}",
+                        &[n.to_string(), total.to_string()],
+                    )
                 })
                 .font(status_font.clone())
                 .color(p.text_secondary),
             );
             if let Some(shown) = exam.displayed_index.filter(|i| *i != exam.index) {
                 ui.label(
-                    RichText::new(match lang {
-                        Language::Chinese => format!("画布仍显示第 {} 帧", shown + 1),
-                        Language::English => format!("Showing frame {}", shown + 1),
-                    })
+                    RichText::new(lang.format_ui(
+                        "画布仍显示第 {0} 帧",
+                        "Showing frame {0}",
+                        &[(shown + 1).to_string()],
+                    ))
                     .font(status_font.clone())
                     .color(p.text_muted),
                 );
@@ -618,13 +645,13 @@ impl Viewer {
             );
         } else if !self.loading {
             ui.label(
-                RichText::new(lang.text("本地 · 只读", "Local files · Read-only"))
+                RichText::new(lang.ui_text("本地 · 只读", "Local files · Read-only"))
                     .font(status_font.clone())
                     .color(p.text_muted),
             );
         }
         if let Some(error) = &self.error {
-            let error = lang.diagnostic(error);
+            let error = lang.display(&lang.diagnostic(error)).into_owned();
             ui.add_space(4.0);
             theme::toolbar_divider(ui, p);
             ui.add_space(4.0);
@@ -636,7 +663,7 @@ impl Viewer {
         }
     }
 
-    fn sidebar(&mut self, ctx: &Context) {
+    fn sidebar(&mut self, root: &mut egui::Ui) {
         let lang = self.language;
         if !self.show_info() || matches!(self.content, Content::Empty) {
             return;
@@ -644,18 +671,22 @@ impl Viewer {
         let p = self.theme.palette();
         let mut selected = None;
         let mut image = None;
-        egui::SidePanel::right("info")
+        egui::Panel::right("info")
             .frame(theme::sidebar_frame(p))
-            .default_width(276.0)
-            .width_range(228.0..=360.0)
-            .show(ctx, |ui| {
+            .default_size(276.0)
+            .size_range(228.0..=360.0)
+            .show(root, |ui| {
                 egui::ScrollArea::vertical()
                     .auto_shrink([false; 2])
                     .show(ui, |ui| match &mut self.content {
                         Content::Raster(view) => view.sidebar(ui, &mut self.camera, lang, p),
                         Content::Slide(slide) => {
                             let base = slide.info.levels[0];
-                            theme::section_title(ui, p, lang.text("全片切片", "Whole Slide Image"));
+                            theme::section_title(
+                                ui,
+                                p,
+                                lang.ui_text("全片切片", "Whole Slide Image"),
+                            );
                             ui.label(
                                 RichText::new(&slide.info.format)
                                     .font(FontId::proportional(12.5))
@@ -665,7 +696,7 @@ impl Viewer {
                             theme::kv_row(
                                 ui,
                                 p,
-                                lang.text("图像尺寸", "Dimensions"),
+                                lang.ui_text("图像尺寸", "Dimensions"),
                                 RichText::new(format!("{} × {} px", base.width, base.height))
                                     .font(FontId::proportional(12.5))
                                     .color(p.text_primary),
@@ -673,7 +704,7 @@ impl Viewer {
                             theme::kv_row(
                                 ui,
                                 p,
-                                lang.text("原始层级", "Pyramid levels"),
+                                lang.ui_text("原始层级", "Pyramid levels"),
                                 RichText::new(slide.info.levels.len().to_string())
                                     .font(FontId::proportional(12.5))
                                     .color(p.text_primary),
@@ -682,7 +713,7 @@ impl Viewer {
                                 theme::kv_row(
                                     ui,
                                     p,
-                                    lang.text("像素间距", "Pixel spacing"),
+                                    lang.ui_text("像素间距", "Pixel spacing"),
                                     RichText::new(format!("{x:.4} × {y:.4} μm"))
                                         .font(FontId::proportional(12.5))
                                         .color(p.text_primary),
@@ -692,7 +723,7 @@ impl Viewer {
                                 theme::kv_row(
                                     ui,
                                     p,
-                                    lang.text("色彩空间", "Color space"),
+                                    lang.ui_text("色彩空间", "Color space"),
                                     RichText::new("ICC → sRGB")
                                         .font(FontId::proportional(12.5))
                                         .color(p.text_secondary),
@@ -700,12 +731,12 @@ impl Viewer {
                             }
                             if !slide.info.associated.is_empty() {
                                 theme::section_divider(ui, p);
-                                theme::section_title(ui, p, lang.text("图像", "Images"));
+                                theme::section_title(ui, p, lang.ui_text("图像", "Images"));
                                 if theme::selectable_row(
                                     ui,
                                     p,
                                     slide.associated_name.is_none(),
-                                    lang.text("全片", "Whole slide"),
+                                    lang.ui_text("全片", "Whole slide"),
                                 )
                                 .clicked()
                                 {
@@ -713,9 +744,11 @@ impl Viewer {
                                 }
                                 for name in &slide.info.associated {
                                     let label = match name.as_str() {
-                                        "label" => lang.text("标签", "Slide label"),
-                                        "macro" => lang.text("宏观图", "Overview"),
-                                        "preview" | "thumbnail" => lang.text("缩略图", "Thumbnail"),
+                                        "label" => lang.ui_text("标签", "Slide label"),
+                                        "macro" => lang.ui_text("宏观图", "Overview"),
+                                        "preview" | "thumbnail" => {
+                                            lang.ui_text("缩略图", "Thumbnail")
+                                        }
                                         _ => name,
                                     };
                                     if theme::selectable_row(
@@ -735,7 +768,7 @@ impl Viewer {
                                 theme::section_title(
                                     ui,
                                     p,
-                                    lang.text("全景导航", "Slide navigator"),
+                                    lang.ui_text("全景导航", "Slide navigator"),
                                 );
                                 slide.navigator.show(
                                     ui,
@@ -752,13 +785,16 @@ impl Viewer {
                                         Some(i) if i == target => format!("L{i}"),
                                         Some(i) => format!("L{i} → L{target}"),
                                         None => {
-                                            format!("{} → L{target}", lang.text("预览", "Preview"))
+                                            format!(
+                                                "{} → L{target}",
+                                                lang.ui_text("预览", "Preview")
+                                            )
                                         }
                                     };
                                     theme::kv_row(
                                         ui,
                                         p,
-                                        lang.text("当前层级", "Current level"),
+                                        lang.ui_text("当前层级", "Current level"),
                                         label,
                                     );
                                     if let Some(i) = level {
@@ -766,7 +802,7 @@ impl Viewer {
                                         theme::kv_row(
                                             ui,
                                             p,
-                                            lang.text("层级尺寸", "Level dimensions"),
+                                            lang.ui_text("层级尺寸", "Level dimensions"),
                                             format!("{} × {} px", l.width, l.height),
                                         );
                                     }
@@ -774,11 +810,11 @@ impl Viewer {
                             }
                         }
                         Content::Exam(exam) => {
-                            theme::section_title(ui, p, lang.text("DICOM 检查", "DICOM Study"));
+                            theme::section_title(ui, p, lang.ui_text("DICOM 检查", "DICOM Study"));
                             let active = exam.selection;
                             for (si, study) in exam.catalog.studies.iter().enumerate() {
                                 egui::CollapsingHeader::new(
-                                    RichText::new(study.label.get(lang))
+                                    RichText::new(lang.display(study.label.get(lang)))
                                         .font(FontId::proportional(12.5))
                                         .color(p.text_secondary),
                                 )
@@ -798,9 +834,14 @@ impl Viewer {
                                             stack: 0,
                                         };
                                         let same_series = active.study == si && active.series == se;
-                                        if theme::selectable_row(ui, p, same_series, &label)
-                                            .on_hover_text(&series.uid)
-                                            .clicked()
+                                        if theme::selectable_row(
+                                            ui,
+                                            p,
+                                            same_series,
+                                            &lang.display(&label),
+                                        )
+                                        .on_hover_text(&series.uid)
+                                        .clicked()
                                             && !same_series
                                         {
                                             selected = Some(choice);
@@ -819,7 +860,7 @@ impl Viewer {
                                                         ui,
                                                         p,
                                                         active.stack == st,
-                                                        &stack_label,
+                                                        &lang.display(&stack_label),
                                                     )
                                                     .clicked()
                                                         && active.stack != st
@@ -841,12 +882,12 @@ impl Viewer {
                             theme::kv_wrapped(
                                 ui,
                                 p,
-                                lang.text("层序", "Slice order"),
-                                stack.sort.get(lang),
+                                lang.ui_text("层序", "Slice order"),
+                                &lang.display(stack.sort.get(lang)),
                             );
                             ui.add_space(2.0);
                             egui::CollapsingHeader::new(
-                                RichText::new(lang.text("传输语法 UID", "Transfer Syntax UID"))
+                                RichText::new(lang.ui_text("传输语法 UID", "Transfer Syntax UID"))
                                     .font(FontId::proportional(12.5))
                                     .color(p.text_secondary),
                             )
@@ -861,21 +902,18 @@ impl Viewer {
                             });
                             if exam.catalog.skipped > 0 {
                                 egui::CollapsingHeader::new(
-                                    RichText::new(match lang {
-                                        Language::Chinese => {
-                                            format!("跳过 {} 个目录项", exam.catalog.skipped)
-                                        }
-                                        Language::English => {
-                                            format!("Skipped items ({})", exam.catalog.skipped)
-                                        }
-                                    })
+                                    RichText::new(lang.format_ui(
+                                        "跳过 {0} 个目录项",
+                                        "Skipped items ({0})",
+                                        &[exam.catalog.skipped.to_string()],
+                                    ))
                                     .font(FontId::proportional(12.5))
                                     .color(p.text_secondary),
                                 )
                                 .show(ui, |ui| {
                                     for warning in &exam.catalog.warnings {
                                         ui.label(
-                                            RichText::new(warning.get(lang))
+                                            RichText::new(lang.display(warning.get(lang)))
                                                 .font(FontId::proportional(12.0))
                                                 .color(p.text_muted),
                                         );
@@ -884,7 +922,7 @@ impl Viewer {
                             }
                             if let (Some(frame), Some(window)) = (&exam.frame, &mut exam.window) {
                                 theme::section_divider(ui, p);
-                                theme::section_title(ui, p, lang.text("灰阶显示", "Windowing"));
+                                theme::section_title(ui, p, lang.ui_text("灰阶显示", "Windowing"));
                                 let window_label = frame
                                     .windows
                                     .iter()
@@ -894,14 +932,14 @@ impl Viewer {
                                     });
                                 egui::ComboBox::from_id_salt("dicom window")
                                     .width(ui.available_width())
-                                    .selected_text(window_label)
+                                    .selected_text(lang.display(window_label))
                                     .show_ui(ui, |ui| {
                                         for (label, preset) in &frame.windows {
                                             if theme::selectable_row(
                                                 ui,
                                                 p,
                                                 *window == *preset,
-                                                label.get(lang),
+                                                &lang.display(label.get(lang)),
                                             )
                                             .clicked()
                                             {
@@ -913,7 +951,7 @@ impl Viewer {
                                             ui,
                                             p,
                                             false,
-                                            lang.text("重置显示", "Reset to default"),
+                                            lang.ui_text("重置显示", "Reset to default"),
                                         )
                                         .clicked()
                                         {
@@ -927,7 +965,7 @@ impl Viewer {
                                     theme::control_row(
                                         ui,
                                         p,
-                                        lang.text("窗位", "Window level"),
+                                        lang.ui_text("窗位", "Window level"),
                                         |ui| {
                                             ui.add_sized(
                                                 [108.0, 26.0],
@@ -940,7 +978,7 @@ impl Viewer {
                                     theme::control_row(
                                         ui,
                                         p,
-                                        lang.text("窗宽", "Window width"),
+                                        lang.ui_text("窗宽", "Window width"),
                                         |ui| {
                                             let min = if window.function == VoiFunction::Linear {
                                                 1.0
@@ -961,7 +999,7 @@ impl Viewer {
                                     theme::kv_row(
                                         ui,
                                         p,
-                                        lang.text("单位", "Units"),
+                                        lang.ui_text("单位", "Units"),
                                         RichText::new(units)
                                             .font(FontId::proportional(12.5))
                                             .color(p.text_primary),
@@ -972,13 +1010,13 @@ impl Viewer {
                                     ui,
                                     p,
                                     &mut exam.inverted,
-                                    lang.text("反相", "Invert grayscale"),
+                                    lang.ui_text("反相", "Invert grayscale"),
                                 );
                                 theme::section_divider(ui, p);
                                 theme::kv_row(
                                     ui,
                                     p,
-                                    lang.text("图像尺寸", "Dimensions"),
+                                    lang.ui_text("图像尺寸", "Dimensions"),
                                     RichText::new(format!("{} × {} px", frame.width, frame.height))
                                         .font(FontId::proportional(12.5))
                                         .color(p.text_primary),
@@ -986,14 +1024,14 @@ impl Viewer {
                                 theme::kv_row(
                                     ui,
                                     p,
-                                    lang.text("存储位深", "Stored bit depth"),
+                                    lang.ui_text("存储位深", "Stored bit depth"),
                                     RichText::new(format!(
                                         "{} bit · {}",
                                         frame.bits,
                                         if frame.signed {
-                                            lang.text("有符号", "signed")
+                                            lang.ui_text("有符号", "signed")
                                         } else {
-                                            lang.text("无符号", "unsigned")
+                                            lang.ui_text("无符号", "unsigned")
                                         }
                                     ))
                                     .font(FontId::proportional(12.5))
@@ -1013,14 +1051,15 @@ impl Viewer {
         }
     }
 
-    fn canvas(&mut self, ctx: &Context, actual_size: bool) {
+    fn canvas(&mut self, root: &mut egui::Ui, actual_size: bool) {
+        let ctx = &root.ctx().clone();
         let lang = self.language;
         let p = self.theme.palette();
         if let Content::Comic(reader) = &mut self.content {
             if actual_size {
                 reader.actual_size();
             }
-            egui::TopBottomPanel::top("chapter navigation").show(ctx, |ui| {
+            egui::Panel::top("chapter navigation").show(root, |ui| {
                 ui.horizontal(|ui| {
                     if let Some(index) = reader.controls(ui, lang) {
                         self.ticket = self.worker.plan(reader.change(index));
@@ -1041,8 +1080,8 @@ impl Viewer {
             });
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE.fill(p.canvas_bg))
-                .show(ctx, |ui| {
-                    reader.show(ui, &self.worker, &mut self.ticket);
+                .show(root, |ui| {
+                    reader.show(ui, self.language, &self.worker, &mut self.ticket);
                 });
             if let Some(b) = reader.bookmark()
                 && self.session.record(b)
@@ -1054,7 +1093,7 @@ impl Viewer {
         let mut step = 0;
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(p.canvas_bg))
-            .show(ctx, |ui| {
+            .show(root, |ui| {
                 let (rect, response) =
                     ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
                 if !rect.is_positive() {
@@ -1087,13 +1126,13 @@ impl Viewer {
                 if matches!(&self.content, Content::Empty) {
                     let center = rect.center();
                     let title = if self.loading {
-                        lang.text("正在打开影像", "Opening image…")
+                        lang.ui_text("正在打开影像", "Opening image…")
                     } else if self.error.is_some() {
-                        lang.text("无法打开影像", "Couldn’t open image")
+                        lang.ui_text("无法打开影像", "Couldn’t open image")
                     } else {
-                        lang.text(
-                            "拖放漫画目录或影像到此处",
-                            "Drop a comic folder or image here",
+                        lang.ui_text(
+                            "拖放漫画目录、CBZ/ZIP 文件或影像到此处",
+                            "Drop a comic folder, CBZ/ZIP file or image here",
                         )
                     };
                     painter.text(
@@ -1104,11 +1143,11 @@ impl Viewer {
                         p.text_primary,
                     );
                     let detail = if self.loading {
-                        lang.text("正在读取本地文件", "Reading local files…")
+                        lang.ui_text("正在读取本地文件", "Reading local files…")
                     } else if self.error.is_some() {
-                        lang.text("详情见窗口底部", "See the status bar for details.")
+                        lang.ui_text("详情见窗口底部", "See the status bar for details.")
                     } else {
-                        lang.text(
+                        lang.ui_text(
                             "支持 JPEG、PNG、WebP、全片切片与 DICOM",
                             "Open JPEG, PNG, WebP, whole slides or DICOM.",
                         )
@@ -1122,8 +1161,34 @@ impl Viewer {
                     );
                     return;
                 }
-                let (scroll, pinch, modifiers) =
-                    ctx.input(|i| (i.raw_scroll_delta.y, i.zoom_delta(), i.modifiers));
+                let line_scroll_speed = ctx.options(|o| o.input_options.line_scroll_speed);
+                let (scroll, pinch, modifiers) = ctx.input(|i| {
+                    (
+                        i.raw
+                            .events
+                            .iter()
+                            .filter_map(|event| {
+                                let egui::Event::MouseWheel {
+                                    unit,
+                                    delta,
+                                    phase: egui::TouchPhase::Move,
+                                    ..
+                                } = event
+                                else {
+                                    return None;
+                                };
+                                let scale = match unit {
+                                    egui::MouseWheelUnit::Point => 1.0,
+                                    egui::MouseWheelUnit::Line => line_scroll_speed,
+                                    egui::MouseWheelUnit::Page => i.content_rect().height(),
+                                };
+                                Some(delta.y * scale)
+                            })
+                            .sum::<f32>(),
+                        i.zoom_delta(),
+                        i.modifiers,
+                    )
+                });
                 let on_canvas = response.hovered();
                 let zoom_scroll = !matches!(&self.content, Content::Exam(_))
                     || modifiers.shift
@@ -1259,7 +1324,8 @@ impl eframe::App for Viewer {
     fn on_exit(&mut self) {
         self.flush_session();
     }
-    fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &root.ctx().clone();
         self.poll(ctx);
         let path = ctx.input(|i| {
             i.raw
@@ -1270,7 +1336,7 @@ impl eframe::App for Viewer {
         if let Some(path) = path {
             self.set_source(Some(path));
         }
-        if !ctx.wants_keyboard_input() {
+        if !ctx.egui_wants_keyboard_input() {
             let (open, folder, fit, next, previous) = ctx.input(|i| {
                 (
                     i.key_pressed(Key::O) && i.modifiers.command,
@@ -1293,10 +1359,10 @@ impl eframe::App for Viewer {
                 self.step(-1);
             }
         }
-        let actual_size = self.toolbar(ctx);
-        self.status(ctx);
-        self.sidebar(ctx);
-        self.canvas(ctx, actual_size);
+        let actual_size = self.toolbar(root);
+        self.status(root);
+        self.sidebar(root);
+        self.canvas(root, actual_size);
         if let Some(at) = self.save_after {
             if at <= Instant::now() {
                 self.flush_session();

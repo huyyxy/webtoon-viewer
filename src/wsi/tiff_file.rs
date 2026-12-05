@@ -288,9 +288,10 @@ impl Tiff {
                 ColorType::RGBA(_) | ColorType::CMYK(_) => 4,
                 ColorType::CMYKA(_) => 5,
                 ColorType::Multiband { num_samples, .. } => usize::from(num_samples),
-                other => bail!(Text::pair(
-                    format!("TIFF 色彩类型暂无法显示：{other:?}"),
-                    format!("Unsupported TIFF color type: {other:?}")
+                other => bail!(Text::template(
+                    "TIFF 色彩类型暂无法显示：{0}",
+                    "Unsupported TIFF color type: {0}",
+                    &[format!("{other:?}")]
                 )),
             };
             ensure!(
@@ -318,7 +319,7 @@ impl Tiff {
                     .and_then(|n| index.checked_add(n))
                     .context(Text::pair("TIFF 图块索引溢出", "TIFF tile index overflow"))?;
                 data.push(self.decoder.read_chunk(chunk).with_context(|| {
-                    Text::pair(format!("TIFF 图块 {chunk}"), format!("TIFF tile {chunk}"))
+                    Text::template("TIFF 图块 {0}", "TIFF tile {0}", &[chunk.to_string()])
                 })?);
             }
             let palette = if matches!(color, ColorType::Palette(_)) {

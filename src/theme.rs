@@ -100,7 +100,7 @@ pub const DAY_PALETTE: Palette = Palette {
     overlay_accent: Color32::from_rgb(125, 211, 252),
 };
 
-pub fn install_fonts(ctx: &Context) {
+pub fn install_fonts(ctx: &Context, language: Language) {
     let mut fonts = FontDefinitions::default();
     let cjk = "BitPath Sans SC";
     fonts.font_data.insert(
@@ -116,6 +116,76 @@ pub fn install_fonts(ctx: &Context) {
     }
     if let Some(monospace) = fonts.families.get_mut(&FontFamily::Monospace) {
         monospace.push(cjk.to_owned());
+    }
+    // Keep the script-specific faces ahead of partial system fallbacks so a
+    // shaping cluster stays together, including stacked Tibetan consonants.
+    for (name, bytes) in [
+        (
+            "Tibetan",
+            include_bytes!("../assets/fonts/Tibetan.ttf").as_slice(),
+        ),
+        (
+            "Arabic",
+            include_bytes!("../assets/fonts/Arabic.ttf").as_slice(),
+        ),
+        (
+            "Korean",
+            include_bytes!("../assets/fonts/Korean.ttf").as_slice(),
+        ),
+        (
+            "Thai",
+            include_bytes!("../assets/fonts/Thai.ttf").as_slice(),
+        ),
+        (
+            "Myanmar",
+            include_bytes!("../assets/fonts/Myanmar.ttf").as_slice(),
+        ),
+        (
+            "Khmer",
+            include_bytes!("../assets/fonts/Khmer.ttf").as_slice(),
+        ),
+        ("Lao", include_bytes!("../assets/fonts/Lao.ttf").as_slice()),
+        ("Yi", include_bytes!("../assets/fonts/Yi.ttf").as_slice()),
+    ] {
+        fonts
+            .font_data
+            .insert(name.into(), Arc::new(FontData::from_static(bytes)));
+        for family in [FontFamily::Proportional, FontFamily::Monospace] {
+            fonts
+                .families
+                .entry(family)
+                .or_default()
+                .insert(0, name.into());
+        }
+    }
+    for (locale, name, bytes) in [
+        (
+            Language::Vietnamese,
+            "Noto Sans Vietnamese",
+            include_bytes!("../assets/fonts/Vietnamese.ttf").as_slice(),
+        ),
+        (
+            Language::Japanese,
+            "Noto Sans CJK JP",
+            include_bytes!("../assets/fonts/Japanese.otf").as_slice(),
+        ),
+        (
+            Language::TraditionalChinese,
+            "Noto Sans CJK TC",
+            include_bytes!("../assets/fonts/TraditionalChinese.otf").as_slice(),
+        ),
+    ] {
+        fonts
+            .font_data
+            .insert(name.into(), Arc::new(FontData::from_static(bytes)));
+        for family in [FontFamily::Proportional, FontFamily::Monospace] {
+            let faces = fonts.families.entry(family).or_default();
+            if language == locale {
+                faces.insert(0, name.into());
+            } else {
+                faces.push(name.into());
+            }
+        }
     }
     ctx.set_fonts(fonts);
 }
@@ -229,7 +299,7 @@ pub fn apply_theme(ctx: &Context, mode: ThemeMode) {
     style.spacing.scroll = egui::style::ScrollStyle::floating();
     style.interaction.tooltip_delay = 0.35;
 
-    ctx.set_style(style);
+    ctx.set_style_of(ctx.theme(), style);
 }
 
 pub fn toolbar_frame(p: Palette) -> egui::Frame {
@@ -441,12 +511,12 @@ pub fn toolbar_preferences(
         ThemeMode::Day => (
             ToolbarIcon::Moon,
             ThemeMode::Night,
-            language.text("切换到夜间模式", "Switch to dark mode"),
+            language.ui_text("切换到夜间模式", "Switch to dark mode"),
         ),
         ThemeMode::Night => (
             ToolbarIcon::Sun,
             ThemeMode::Day,
-            language.text("切换到日间模式", "Switch to light mode"),
+            language.ui_text("切换到日间模式", "Switch to light mode"),
         ),
     };
     let changed = icon_button(ui, icon, hint, p).clicked();
@@ -456,18 +526,21 @@ pub fn toolbar_preferences(
     let globe = icon_button(
         ui,
         ToolbarIcon::Globe,
-        language.text("语言 / Language", "Language / 语言"),
+        language.ui_text("语言 / Language", "Language / 语言"),
         p,
     );
     egui::Popup::menu(&globe).show(|ui| {
-        for (value, label) in [
-            (Language::Chinese, "简体中文"),
-            (Language::English, "English (US)"),
-        ] {
-            if ui.selectable_value(language, value, label).clicked() {
-                ui.close();
+        ui.horizontal_top(|ui| {
+            for column in Language::MENU.chunks(Language::MENU.len().div_ceil(2)) {
+                ui.vertical(|ui| {
+                    for &(value, label) in column {
+                        if ui.selectable_value(language, value, label).clicked() {
+                            ui.close();
+                        }
+                    }
+                });
             }
-        }
+        });
     });
     changed
 }
@@ -642,8 +715,14 @@ mod tests {
 
     #[test]
     fn toolbar_icons_stay_right_aligned_and_switch_independently() {
-        for width in [720.0, 1260.0] {
+        for (width, (target, label)) in [720.0, 1260.0].into_iter().flat_map(|width| {
+            Language::MENU
+                .into_iter()
+                .skip(1)
+                .map(move |entry| (width, entry))
+        }) {
             let ctx = Context::default();
+            install_fonts(&ctx, Language::default());
             let mut mode = ThemeMode::Night;
             let mut language = Language::Chinese;
             let mut render = |events| {
@@ -653,9 +732,9 @@ mod tests {
                     ..Default::default()
                 };
                 let mut right = 0.0;
-                let output = ctx.run(input, |ctx| {
+                let output = ctx.run_ui(input, |ctx| {
                     let palette = mode.palette();
-                    egui::TopBottomPanel::top("toolbar").show(ctx, |ui| {
+                    egui::Panel::top("toolbar").show(ctx, |ui| {
                         ui.horizontal_centered(|ui| {
                             ui.label("File");
                             right = ui.available_rect_before_wrap().right();
@@ -692,20 +771,22 @@ mod tests {
             };
             let (_, _, lang, mode) = render(click(theme.center()).into());
             assert_eq!((lang, mode), (Language::Chinese, ThemeMode::Day));
-            render(click(globe.center()).into());
-            let (_, menu, _, _) = render(vec![]);
-            let english = menu
-                .shapes
-                .iter()
-                .find_map(|s| match &s.shape {
-                    egui::Shape::Text(t) if t.galley.text() == "English (US)" => {
-                        Some(t.visual_bounding_rect().center())
-                    }
-                    _ => None,
-                })
-                .expect("English language menu item");
-            let (_, _, lang, mode) = render(click(english).into());
-            assert_eq!((lang, mode), (Language::English, ThemeMode::Day));
+            {
+                render(click(globe.center()).into());
+                let (_, menu, _, _) = render(vec![]);
+                let entry = menu
+                    .shapes
+                    .iter()
+                    .find_map(|s| match &s.shape {
+                        egui::Shape::Text(t) if t.galley.text() == label => {
+                            Some(t.visual_bounding_rect().center())
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("missing menu item {label}"));
+                let (_, _, lang, mode) = render(click(entry).into());
+                assert_eq!((lang, mode), (target, ThemeMode::Day));
+            }
         }
     }
 }

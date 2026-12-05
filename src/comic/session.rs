@@ -30,7 +30,10 @@ pub fn location() -> Result<PathBuf> {
         .map(PathBuf::from)
         .or_else(|| std::env::home_dir().map(|p| p.join(".local/state")));
     Ok(base
-        .context("Missing application data directory")?
+        .context(crate::i18n::Text::pair(
+            "缺少应用数据目录",
+            "Missing application data directory",
+        ))?
         .join("webtoon-viewer/session.toml"))
 }
 
@@ -61,7 +64,10 @@ impl Session {
         self.active.take_if(|path| path == root).is_some()
     }
     pub fn save(&self, path: &Path) -> Result<()> {
-        let dir = path.parent().context("Invalid session path")?;
+        let dir = path.parent().context(crate::i18n::Text::pair(
+            "进度文件路径无效",
+            "Invalid session path",
+        ))?;
         fs::create_dir_all(dir)?;
         let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
         tmp.write_all(toml::to_string(self)?.as_bytes())?;

@@ -5,10 +5,7 @@ use crate::{
     source::{Plan, Ticket, Worker},
 };
 use eframe::egui::{self, Align2, Color32, FontId, Rect, TextureHandle, vec2};
-use std::{
-    collections::{HashMap, HashSet},
-    path::PathBuf,
-};
+use std::collections::{HashMap, HashSet};
 
 pub struct Reader {
     pub book: Book,
@@ -76,7 +73,7 @@ impl Reader {
             .filter(|b| self.book.root.join(&b.chapter) == self.book.chapters[self.chapter])
             && let Some(i) = pages
                 .iter()
-                .position(|p| p.path.file_name() == Some(b.page.as_os_str()))
+                .position(|p| p.path == self.book.chapters[self.chapter].join(&b.page))
         {
             self.anchor = (i, b.fraction.clamp(0., 1.));
         }
@@ -90,7 +87,11 @@ impl Reader {
                 .strip_prefix(&self.book.root)
                 .ok()?
                 .into(),
-            page: PathBuf::from(page.path.file_name()?),
+            page: page
+                .path
+                .strip_prefix(&self.book.chapters[self.chapter])
+                .ok()?
+                .to_owned(),
             fraction: self.anchor.1,
         })
     }
@@ -106,7 +107,7 @@ impl Reader {
                 self.textures
                     .insert(band, render::texture(ctx, "comic page band", &img));
             }
-            Err(err) => self.pages[band.page].error = Some(err.to_string()),
+            Err(err) => self.pages[band.page].error = Some(crate::i18n::Text::image_error(err)),
         }
     }
     pub fn controls(&self, ui: &mut egui::Ui, lang: Language) -> Option<usize> {
@@ -120,7 +121,7 @@ impl Reader {
         if ui
             .add_enabled(
                 selected > 0,
-                egui::Button::new(lang.text("上一话", "Previous")),
+                egui::Button::new(lang.ui_text("上一话", "Previous")),
             )
             .clicked()
         {
@@ -136,7 +137,7 @@ impl Reader {
         if ui
             .add_enabled(
                 selected + 1 < self.book.chapters.len(),
-                egui::Button::new(lang.text("下一话", "Next")),
+                egui::Button::new(lang.ui_text("下一话", "Next")),
             )
             .clicked()
         {
@@ -163,7 +164,7 @@ impl Reader {
     }
     pub fn details(&self, ui: &mut egui::Ui, lang: Language) {
         if let Some(page) = self.pages.get(self.anchor.0) {
-            ui.heading(lang.text("当前图片", "Current page"));
+            ui.heading(lang.ui_text("当前图片", "Current page"));
             ui.label(page.path.file_name().unwrap_or_default().to_string_lossy());
             ui.label(format!("{} / {}", self.anchor.0 + 1, self.pages.len()));
             ui.label(format!("{} × {} px", page.size[0], page.size[1]));
@@ -190,6 +191,7 @@ impl Reader {
                     unit: egui::MouseWheelUnit::Line,
                     delta,
                     modifiers,
+                    ..
                 } if !modifiers.alt
                     && !modifiers.shift
                     && delta.y != 0.
@@ -202,7 +204,13 @@ impl Reader {
             }
         }
     }
-    pub fn show(&mut self, ui: &mut egui::Ui, worker: &Worker, ticket: &mut Ticket) {
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        lang: Language,
+        worker: &Worker,
+        ticket: &mut Ticket,
+    ) {
         if self.pages.is_empty() {
             return;
         }
@@ -272,7 +280,7 @@ impl Reader {
                             format!(
                                 "{} · {}",
                                 page.path.file_name().unwrap_or_default().to_string_lossy(),
-                                err
+                                lang.display(err.get(lang))
                             ),
                             FontId::proportional(14.),
                             Color32::GRAY,
@@ -339,6 +347,67 @@ mod tests {
     use crate::comic::Session;
 
     #[test]
+    fn mixed_archive_chapters_restore_nested_long_page() -> anyhow::Result<()> {
+        use std::{
+            fs,
+            io::{Cursor, Write},
+        };
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path().canonicalize()?;
+        let folder = root.join("第1话");
+        fs::create_dir(&folder)?;
+        let img = image::RgbImage::new(8, 2048);
+        img.save(folder.join("1.png"))?;
+        let mut bytes = Cursor::new(Vec::new());
+        img.write_to(&mut bytes, image::ImageFormat::Png)?;
+        let chapter = root.join("第2话.CBZ");
+        let mut writer = zip::ZipWriter::new(fs::File::create(&chapter)?);
+        for name in ["part10/1.png", "part2/1.png", "__MACOSX/1.png"] {
+            writer.start_file(name, zip::write::SimpleFileOptions::default())?;
+            writer.write_all(bytes.get_ref())?;
+        }
+        writer.finish()?;
+        let last = root.join("第10话.zip");
+        fs::copy(&chapter, &last)?;
+        let mixed = Book::scan(&root, &|| false)?.unwrap();
+        assert_eq!(mixed.chapters, [folder, chapter.clone(), last]);
+        let standalone = Book {
+            root: chapter.clone(),
+            chapters: vec![chapter.clone()],
+        };
+        for book in [mixed, standalone] {
+            let mut decoder = crate::comic::Decoder::default();
+            let pages = decoder.pages(&chapter, || false)?;
+            assert_eq!(pages.len(), 2);
+            assert_eq!(pages[0].path, chapter.join("part2/1.png"));
+            assert_eq!(
+                decoder.band(&pages[1].path, pages[1].size, 4)?.dimensions(),
+                (8, 8)
+            );
+            let mut reader = Reader::new(book, None);
+            reader.chapter = reader
+                .book
+                .chapters
+                .iter()
+                .position(|p| p == &chapter)
+                .unwrap();
+            reader.install(pages);
+            reader.anchor = (1, 0.625);
+            let bookmark = reader.bookmark().unwrap();
+            assert_eq!(bookmark.page, std::path::Path::new("part10/1.png"));
+            let mut session = Session::default();
+            let file = root.join("session.toml");
+            session.record(bookmark);
+            session.save(&file)?;
+            let restored = Session::load(&file)?.bookmark(&reader.book.root).cloned();
+            let mut reopened = Reader::new(reader.book, restored);
+            reopened.install(decoder.pages(&chapter, || false)?);
+            assert_eq!(reopened.anchor, (1, 0.625));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn resume_after_relaunch_and_resize_and_keep_manual_bookmark() -> anyhow::Result<()> {
         let tmp = tempfile::tempdir()?;
         let root = tmp.path().join("漫画");
@@ -368,7 +437,7 @@ mod tests {
         let mut reader = Reader::new(book, session.bookmark(root).cloned());
         assert_eq!(reader.chapter, 1);
         sample.save(chapter.join("0.png"))?;
-        reader.install(crate::comic::pages(&chapter, || false)?);
+        reader.install(crate::comic::Decoder::default().pages(&chapter, || false)?);
         let ctx = egui::Context::default();
         let worker = Worker::new(ctx.clone());
         let mut ticket = Ticket::default();
@@ -396,8 +465,10 @@ mod tests {
                 screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 600.))),
                 ..Default::default()
             };
-            let _ = ctx.run(input, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| reader.show(ui, &worker, &mut ticket));
+            let _ = ctx.run_ui(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    reader.show(ui, Language::English, &worker, &mut ticket)
+                });
             });
             if let Some(expected) = expected {
                 assert_eq!(reader.scale(ctx.pixels_per_point()), Some(expected));
@@ -442,11 +513,14 @@ mod tests {
                 ..Default::default()
             };
             reader.route_wheel(&ctx, &mut input);
-            let _ = ctx.run(input, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| reader.show(ui, &worker, ticket));
+            let _ = ctx.run_ui(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    reader.show(ui, Language::English, &worker, ticket)
+                });
             });
         };
         let wheel = |unit, dy, modifiers| egui::Event::MouseWheel {
+            phase: egui::TouchPhase::Move,
             unit,
             delta: vec2(0., dy),
             modifiers,
@@ -490,7 +564,7 @@ mod tests {
         let ctx = egui::Context::default();
         let worker = Worker::new(ctx.clone());
         let mut ticket = Ticket::default();
-        let dir = PathBuf::from("chapter");
+        let dir = std::path::PathBuf::from("chapter");
         let mut reader = Reader::new(
             Book {
                 root: dir.clone(),
@@ -517,8 +591,10 @@ mod tests {
             screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(400., 600.))),
             ..Default::default()
         };
-        let out = ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| reader.show(ui, &worker, &mut ticket));
+        let out = ctx.run_ui(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                reader.show(ui, Language::English, &worker, &mut ticket)
+            });
         });
         let rects: Vec<_> = out
             .shapes

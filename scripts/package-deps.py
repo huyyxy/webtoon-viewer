@@ -125,6 +125,8 @@ def main():
     stage_native(args.platform, args.library_dir, args.notices)
     stage_rust(args.target, args.notices)
     shutil.copyfile(ROOT / "assets" / "OFL-NotoSansCJK.txt", args.notices / "OFL-NotoSansCJK.txt")
+    for license_path in (ROOT / "assets" / "fonts").glob("OFL-*.txt"):
+        shutil.copyfile(license_path, args.notices / license_path.name)
     shutil.copyfile(ROOT / "README.md", args.notices / "README.md")
 
 

@@ -4,11 +4,12 @@ pub use session::{Bookmark, Session, location};
 pub use view::Reader;
 
 use crate::i18n::Text;
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use image::{DynamicImage, GenericImageView, ImageDecoder, ImageReader, RgbaImage};
 use std::{
     cmp::Ordering,
     fs,
+    io::{BufRead, BufReader, Cursor, Read, Seek},
     path::{Path, PathBuf},
 };
 
@@ -64,6 +65,12 @@ fn supported(path: &Path) -> bool {
         })
 }
 
+pub fn is_archive(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("zip") || ext.eq_ignore_ascii_case("cbz"))
+}
+
 pub struct Book {
     pub root: PathBuf,
     pub chapters: Vec<PathBuf>,
@@ -84,7 +91,11 @@ impl Book {
             }
             let kind = entry.file_type()?;
             if kind.is_file() {
-                loose |= supported(&entry.path());
+                if is_archive(&entry.path()) {
+                    chapters.push(entry.path());
+                } else {
+                    loose |= supported(&entry.path());
+                }
             }
             if kind.is_dir()
                 && fs::read_dir(entry.path()).is_ok_and(|mut files| {
@@ -108,64 +119,173 @@ impl Book {
 pub struct Page {
     pub path: PathBuf,
     pub size: [u32; 2],
-    pub error: Option<String>,
+    pub error: Option<Text>,
 }
 
-fn decoder(path: &Path) -> Result<impl ImageDecoder> {
-    let reader = ImageReader::open(path)?.with_guessed_format()?;
-    ensure!(
-        matches!(
-            reader.format(),
-            Some(image::ImageFormat::Jpeg | image::ImageFormat::Png | image::ImageFormat::WebP)
+trait PageInput: BufRead + Seek {}
+impl<T: BufRead + Seek> PageInput for T {}
+
+fn zip_error(error: zip::result::ZipError) -> Text {
+    use std::io::ErrorKind;
+    use zip::result::ZipError;
+
+    let damaged = Text::pair(
+        "CBZ/ZIP 文件已损坏或不完整。",
+        "The CBZ/ZIP file is damaged or incomplete",
+    );
+    match error {
+        ZipError::InvalidArchive(_) => damaged,
+        ZipError::Io(e)
+            if matches!(e.kind(), ErrorKind::InvalidData | ErrorKind::UnexpectedEof) =>
+        {
+            damaged
+        }
+        ZipError::UnsupportedArchive(ZipError::PASSWORD_REQUIRED) | ZipError::InvalidPassword => {
+            Text::pair(
+                "此 CBZ/ZIP 文件需要密码。请先解压再阅读。",
+                "This CBZ/ZIP file requires a password. Extract it before reading",
+            )
+        }
+        ZipError::UnsupportedArchive(_) => Text::pair(
+            "此 CBZ/ZIP 文件使用了不支持的格式。",
+            "This CBZ/ZIP file uses an unsupported format",
         ),
-        Text::pair("不支持此图片格式", "Unsupported comic image format")
-    );
-    Ok(reader.into_decoder()?)
+        ZipError::Io(e) if e.kind() == ErrorKind::PermissionDenied => {
+            Text::pair("没有访问权限", "Permission denied")
+        }
+        ZipError::FileNotFound => Text::pair("文件或文件夹不存在", "File or folder not found"),
+        _ => Text::pair("无法读取 CBZ/ZIP 文件。", "Couldn’t read the CBZ/ZIP file"),
+    }
 }
 
-pub fn pages(dir: &Path, cancelled: impl Fn() -> bool) -> Result<Vec<Page>> {
-    let mut files = Vec::new();
-    for entry in fs::read_dir(dir)? {
-        let e = entry?;
-        if cancelled() {
-            break;
-        }
-        if is_page(&e) {
-            files.push(e.path());
-        }
-    }
-    sort(&mut files);
-    let mut pages = Vec::new();
-    for path in files {
-        if cancelled() {
-            break;
-        }
-        let size = (|| -> Result<_> {
-            let mut d = decoder(&path)?;
-            let (w, h) = d.dimensions();
-            ensure!(w > 0 && h > 0, "Invalid dimensions");
-            Ok(if d.orientation()?.to_exif() >= 5 {
-                [h, w]
+impl Decoder {
+    fn decoder(&mut self, path: &Path) -> Result<impl ImageDecoder + use<>> {
+        let input: Box<dyn PageInput + Send + Sync> =
+            if let Some((chapter, archive)) = &mut self.archive {
+                let name = path
+                    .strip_prefix(chapter)?
+                    .components()
+                    .map(|part| part.as_os_str().to_string_lossy())
+                    .collect::<Vec<_>>()
+                    .join("/");
+                let member = archive.by_name(&name).map_err(zip_error)?;
+                const TOO_LARGE: Text = Text::Localized(
+                    "CBZ/ZIP 文件中的单页超过 256 MiB。",
+                    "The page in the CBZ/ZIP file exceeds 256 MiB",
+                );
+                const LIMIT: u64 = 256 * 1024 * 1024;
+                ensure!(member.size() <= LIMIT, TOO_LARGE);
+                let mut bytes = Vec::new();
+                member
+                    .take(LIMIT + 1)
+                    .read_to_end(&mut bytes)
+                    .map_err(|e| zip_error(e.into()))?;
+                ensure!(bytes.len() as u64 <= LIMIT, TOO_LARGE);
+                Box::new(Cursor::new(bytes))
             } else {
-                [w, h]
-            })
-        })();
-        let (size, error) = match size {
-            Ok(s) => (s, None),
-            Err(e) => ([4, 1], Some(e.to_string())),
-        };
-        pages.push(Page { path, size, error });
+                Box::new(BufReader::new(fs::File::open(path)?))
+            };
+        let reader = ImageReader::new(input).with_guessed_format()?;
+        ensure!(
+            matches!(
+                reader.format(),
+                Some(image::ImageFormat::Jpeg | image::ImageFormat::Png | image::ImageFormat::WebP)
+            ),
+            Text::pair("不支持此图片格式", "Unsupported comic image format")
+        );
+        Ok(reader.into_decoder()?)
     }
-    ensure!(
-        !pages.is_empty(),
-        Text::pair("本话没有可读图片", "No pages in this chapter")
-    );
-    Ok(pages)
+
+    pub fn pages(&mut self, dir: &Path, cancelled: impl Fn() -> bool) -> Result<Vec<Page>> {
+        let canonical = dir.canonicalize()?;
+        let dir = canonical.as_path();
+        let mut files = Vec::new();
+        self.cached = None;
+        self.archive = None;
+        if dir.is_file() && is_archive(dir) {
+            let archive = zip::ZipArchive::new(fs::File::open(dir)?)
+                .map_err(zip_error)
+                .with_context(|| {
+                    Text::template(
+                        "无法访问 {0}",
+                        "Couldn’t access {0}",
+                        &[dir.display().to_string()],
+                    )
+                })?;
+            for name in archive.file_names() {
+                if cancelled() {
+                    return Ok(Vec::new());
+                }
+                if name.split('/').any(|part| {
+                    part.is_empty()
+                        || part.starts_with('.')
+                        || part == "__MACOSX"
+                        || part.contains([':', '\\'])
+                }) {
+                    continue;
+                }
+                if supported(Path::new(name)) {
+                    files.push(dir.join(name));
+                }
+            }
+            files.sort_by(|a, b| {
+                a.components()
+                    .map(|c| c.as_os_str())
+                    .zip(b.components().map(|c| c.as_os_str()))
+                    .map(|(x, y)| natural(x.as_encoded_bytes(), y.as_encoded_bytes()))
+                    .find(|ord| !ord.is_eq())
+                    .unwrap_or_else(|| a.components().count().cmp(&b.components().count()))
+                    .then_with(|| a.cmp(b))
+            });
+            self.archive = Some((dir.to_owned(), archive));
+        } else {
+            for entry in fs::read_dir(dir)? {
+                let e = entry?;
+                if cancelled() {
+                    break;
+                }
+                if is_page(&e) {
+                    files.push(e.path());
+                }
+            }
+            sort(&mut files);
+        }
+        let mut pages = Vec::new();
+        for path in files {
+            if cancelled() {
+                break;
+            }
+            let size = (|| -> Result<_> {
+                let mut d = self.decoder(&path)?;
+                let (w, h) = d.dimensions();
+                ensure!(
+                    w > 0 && h > 0,
+                    Text::pair("图像尺寸无效", "Invalid dimensions")
+                );
+                Ok(if d.orientation()?.to_exif() >= 5 {
+                    [h, w]
+                } else {
+                    [w, h]
+                })
+            })();
+            let (size, error) = match size {
+                Ok(s) => (s, None),
+                Err(e) => ([4, 1], Some(Text::image_error(e))),
+            };
+            pages.push(Page { path, size, error });
+        }
+        ensure!(
+            !pages.is_empty(),
+            Text::pair("本话没有可读图片", "No pages in this chapter")
+        );
+        Ok(pages)
+    }
 }
 
 // At most one full source page stays decoded. Only visible bands enter GPU memory.
 #[derive(Default)]
 pub struct Decoder {
+    archive: Option<(PathBuf, zip::ZipArchive<fs::File>)>,
     cached: Option<(PathBuf, DynamicImage)>,
 }
 
@@ -183,7 +303,7 @@ impl Decoder {
     pub fn band(&mut self, path: &Path, size: [u32; 2], index: u32) -> Result<RgbaImage> {
         if self.cached.as_ref().is_none_or(|(p, _)| p != path) {
             self.cached = None;
-            let mut d = decoder(path)?;
+            let mut d = self.decoder(path)?;
             let (w, h) = d.dimensions();
             ensure!(
                 u64::from(w) * u64::from(h) <= 64 * 1024 * 1024
@@ -205,7 +325,7 @@ impl Decoder {
         let y = index
             .checked_mul(step)
             .filter(|&y| y < h)
-            .ok_or_else(|| anyhow::anyhow!("Invalid image band"))?;
+            .ok_or_else(|| anyhow::anyhow!(Text::pair("图像分带无效", "Invalid image band")))?;
         let region = img.crop_imm(0, y, w, step.min(h - y));
         Ok(if w > 2048 {
             region.resize(2048, 2048, image::imageops::FilterType::Triangle)
@@ -219,6 +339,73 @@ impl Decoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn damaged_archives_and_page_errors_use_the_selected_language() -> Result<()> {
+        use crate::i18n::Language;
+        use std::io::Write;
+        use zip::{
+            CompressionMethod, ZipWriter, unstable::write::FileOptionsExt, write::SimpleFileOptions,
+        };
+
+        let temp = tempfile::tempdir()?;
+        let path = temp.path().join("sample.cbz");
+        fs::write(&path, b"broken directory")?;
+        let mut decoder = Decoder::default();
+        let err = decoder
+            .pages(&path, || false)
+            .err()
+            .expect("invalid archive");
+        let damaged = zip_error(zip::result::ZipError::InvalidArchive("detail".into()));
+        for (lang, _) in Language::MENU {
+            let prefix = lang.format(
+                "无法访问 {0}",
+                "Couldn’t access {0}",
+                &[path.canonicalize()?.display().to_string()],
+            );
+            assert_eq!(
+                lang.diagnostic(&err),
+                format!("{prefix}: {}", damaged.get(lang))
+            );
+        }
+
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        writer.start_file("1.png", options.with_deprecated_encryption(b"test"))?;
+        writer.write_all(b"encrypted page")?;
+        writer.start_file("2.png", options)?;
+        writer.write_all(b"page with bad CRC")?;
+        writer.start_file("3.png", options)?;
+        writer.write_all(b"unsupported method")?;
+        let mut bytes = writer.finish()?.into_inner();
+        // Mark the last entry with an unsupported compression method in both headers.
+        for (signature, offset) in [(b"PK\x03\x04", 8), (b"PK\x01\x02", 10)] {
+            let header = bytes.windows(4).rposition(|w| w == signature).unwrap();
+            bytes[header + offset..header + offset + 2].copy_from_slice(&200u16.to_le_bytes());
+        }
+        let pos = bytes
+            .windows(17)
+            .position(|w| w == b"page with bad CRC")
+            .unwrap();
+        bytes[pos] ^= 1;
+        fs::write(&path, bytes)?;
+        let pages = decoder.pages(&path, || false)?;
+        assert_eq!(pages.len(), 3);
+        let password = zip_error(zip::result::ZipError::UnsupportedArchive(
+            zip::result::ZipError::PASSWORD_REQUIRED,
+        ));
+        let unsupported = zip_error(zip::result::ZipError::UnsupportedArchive("method"));
+        for (page, cause) in pages.iter().zip([password, damaged, unsupported]) {
+            for (lang, _) in Language::MENU {
+                let prefix = lang.text("影像文件无法读取", "Couldn’t read the image file");
+                assert_eq!(
+                    page.error.as_ref().unwrap().get(lang),
+                    format!("{prefix}: {}", cause.get(lang))
+                );
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn discover_chapters_and_mixed_pages_with_cover_and_bad_page() -> Result<()> {
@@ -243,7 +430,7 @@ mod tests {
         );
         let direct = Book::scan(&chapter, &|| false)?.unwrap();
         assert_eq!(direct.chapters, [chapter.canonicalize()?]);
-        let pages = pages(&chapter, || false)?;
+        let pages = Decoder::default().pages(&chapter, || false)?;
         let names: Vec<_> = pages
             .iter()
             .map(|p| p.path.file_name().unwrap().to_str().unwrap())

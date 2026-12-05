@@ -130,7 +130,10 @@ fn read_samples(
         0;
         reader
             .output_buffer_size()
-            .ok_or_else(|| anyhow::anyhow!("PNG buffer overflow"))?
+            .ok_or_else(|| anyhow::anyhow!(Text::pair(
+                "PNG 缓冲区溢出",
+                "PNG buffer overflow"
+            )))?
     ];
     let info = reader.next_frame(&mut bytes)?;
     let depth = info.bit_depth as usize;
@@ -239,7 +242,7 @@ impl View {
     ) {
         ui.heading(format!("{:?}", self.data.format));
         for (zh, en, value) in &self.data.metadata.0 {
-            crate::theme::kv_row(ui, palette, l.text(zh, en), value.get(l));
+            crate::theme::kv_row(ui, palette, l.ui_text(zh, en), l.display(value.get(l)));
         }
         if self.data.format == ImageFormat::Png {
             self.mask_controls(ui, l);
@@ -247,7 +250,7 @@ impl View {
         let size = self.size();
         if self.navigator.image_is_clipped(size) {
             crate::theme::section_divider(ui, palette);
-            crate::theme::section_title(ui, palette, l.text("全景导航", "Image navigator"));
+            crate::theme::section_title(ui, palette, l.ui_text("全景导航", "Image navigator"));
             if self.preview.is_none() {
                 self.preview = Some(ui.ctx().load_texture(
                     "raster overview",
@@ -261,7 +264,7 @@ impl View {
             crate::theme::kv_row(
                 ui,
                 palette,
-                l.text("缩放比例", "Zoom"),
+                l.ui_text("缩放比例", "Zoom"),
                 format!("{zoom:.1}%"),
             );
         }
@@ -273,7 +276,7 @@ impl View {
     fn mask_controls(&mut self, ui: &mut egui::Ui, l: Language) {
         let (w, h) = self.data.display.dimensions();
         ui.separator();
-        ui.label(l.text("显示为", "Display as"));
+        ui.label(l.ui_text("显示为", "Display as"));
         let old = (self.mode, self.aura);
         for (mode, zh, en) in [
             (Mode::Original, "原图", "Original"),
@@ -281,15 +284,18 @@ impl View {
             (Mode::Class, "类别 mask", "Class mask"),
             (Mode::Instance, "实例 mask", "Instance mask"),
         ] {
-            ui.radio_value(&mut self.mode, mode, l.text(zh, en));
+            ui.radio_value(&mut self.mode, mode, l.ui_text(zh, en));
         }
         if self.mode == Mode::Instance {
             if self.data.samples.is_none() {
-                ui.checkbox(&mut self.aura, "Aura RGB (RG = ID, B = class)");
+                ui.checkbox(
+                    &mut self.aura,
+                    format!("Aura RGB (RG = ID, B = {})", l.ui_text("类别", "class")),
+                );
             } else {
-                ui.label(l.text("单通道 ID", "Single-channel ID"));
+                ui.label(l.ui_text("单通道 ID", "Single-channel ID"));
             }
-            ui.label(l.text(
+            ui.label(l.ui_text(
                 "点击实例高亮，再次点击取消",
                 "Click an instance to toggle highlight",
             ));
@@ -322,7 +328,7 @@ impl View {
             });
         }
         if self.classes.len() > 256 {
-            ui.label(l.text("仅显示 256 个类别", "Showing 256 classes"));
+            ui.label(l.ui_text("仅显示 256 个类别", "Showing 256 classes"));
         }
     }
     fn invalidate_colors(&mut self) {
@@ -394,11 +400,11 @@ impl View {
             } else if self.aura() {
                 format!(
                     "ID {id} · {} {}",
-                    l.text("类别", "class"),
+                    l.ui_text("类别", "class"),
                     self.data.display.get_pixel(x, y)[2]
                 )
             } else {
-                format!("{} {id}", l.text("值", "Value"))
+                format!("{} {id}", l.ui_text("值", "Value"))
             };
             response
                 .clone()
@@ -455,7 +461,7 @@ mod tests {
             let mut camera = Camera::default();
             let mut draw = |visible| {
                 view.navigator.update(visible);
-                let output = ctx.run(Default::default(), |ctx| {
+                let output = ctx.run_ui(Default::default(), |ctx| {
                     egui::CentralPanel::default().show(ctx, |ui| {
                         view.sidebar(
                             ui,

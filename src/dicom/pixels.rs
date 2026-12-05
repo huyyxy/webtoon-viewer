@@ -62,9 +62,10 @@ impl Decoder {
         let syntax = frame.syntax.as_ref();
         ensure!(
             can_decode(syntax),
-            Text::pair(
-                format!("没有适用于此 DICOM 传输语法的像素解码器：{syntax}"),
-                format!("No pixel decoder is available for transfer syntax {syntax}")
+            Text::template(
+                "没有适用于此 DICOM 传输语法的像素解码器：{0}",
+                "No pixel decoder is available for transfer syntax {0}",
+                &[syntax.to_string()]
             )
         );
         if self
@@ -84,12 +85,10 @@ impl Decoder {
         }
         let object = &self.object.as_ref().unwrap().1;
         decode_frame(object, frame).with_context(|| {
-            Text::pair(
-                format!("解码第 {} 帧（传输语法 {syntax}）", frame.frame + 1),
-                format!(
-                    "Couldn’t decode frame {} (transfer syntax {syntax})",
-                    frame.frame + 1
-                ),
+            Text::template(
+                "解码第 {0} 帧（传输语法 {1}）",
+                "Couldn’t decode frame {0} (transfer syntax {1})",
+                &[(frame.frame + 1).to_string(), syntax.to_string()],
             )
         })
     }
@@ -133,9 +132,10 @@ fn decode_frame(obj: &DefaultDicomObject, frame: &FrameRef) -> Result<GrayFrame>
     ))?;
     ensure!(
         matches!(pi.as_str(), "MONOCHROME1" | "MONOCHROME2"),
-        Text::pair(
-            format!("DICOM 灰阶极性无法显示：{pi}"),
-            format!("Unsupported grayscale photometric interpretation: {pi}")
+        Text::template(
+            "DICOM 灰阶极性无法显示：{0}",
+            "Unsupported grayscale photometric interpretation: {0}",
+            std::slice::from_ref(&pi)
         )
     );
     let signed = match integer(obj, t::PIXEL_REPRESENTATION) {
@@ -325,10 +325,7 @@ fn decode_frame(obj: &DefaultDicomObject, frame: &FrameRef) -> Result<GrayFrame>
                 .and_then(|s| s.split('\\').nth(i))
                 .map(|s| Text::literal(s.to_owned()))
                 .unwrap_or_else(|| {
-                    Text::pair(
-                        format!("DICOM 窗 {}", i + 1),
-                        format!("Window preset {}", i + 1),
-                    )
+                    Text::template("DICOM 窗 {0}", "Window preset {0}", &[(i + 1).to_string()])
                 });
             windows.push((
                 label,
@@ -425,11 +422,10 @@ fn bit_layout(allocated: u16, stored: u16, high: u16) -> Result<(u16, u32)> {
             && stored <= allocated
             && high < allocated
             && high + 1 >= stored,
-        Text::pair(
-            format!("DICOM 位深不受支持或与 High Bit 不一致（{allocated}/{stored}/{high}）"),
-            format!(
-                "Unsupported bit depth or inconsistent High Bit (allocated/stored/high: {allocated}/{stored}/{high})"
-            )
+        Text::template(
+            "DICOM 位深不受支持或与 High Bit 不一致（{0}/{1}/{2}）",
+            "Unsupported bit depth or inconsistent High Bit (allocated/stored/high: {0}/{1}/{2})",
+            &[allocated.to_string(), stored.to_string(), high.to_string()]
         )
     );
     Ok((high + 1 - stored, (1u32 << stored) - 1))

@@ -117,9 +117,10 @@ pub(super) fn open(path: &Path) -> Result<Slide> {
                 && h > 0
                 && w <= tile_size
                 && h <= tile_size,
-            Text::pair(
-                format!("KFB 图块位置或尺寸无效（记录 {i}）"),
-                format!("Invalid tile position or dimensions in KFB record {i}")
+            Text::template(
+                "KFB 图块位置或尺寸无效（记录 {0}）",
+                "Invalid tile position or dimensions in KFB record {0}",
+                &[i.to_string()]
             )
         );
         record.set_position(32);
@@ -128,7 +129,7 @@ pub(super) fn open(path: &Path) -> Result<Slide> {
             .checked_add_signed(record.read_i64::<Le>()?)
             .context(Text::pair("KFB 图块偏移溢出", "KFB tile offset overflow"))?;
         let block = Block::new(offset, len, file_size).with_context(|| {
-            Text::pair(format!("KFB 图块记录 {i}"), format!("KFB tile record {i}"))
+            Text::template("KFB 图块记录 {0}", "KFB tile record {0}", &[i.to_string()])
         })?;
         grids
             .entry(level)
@@ -162,9 +163,10 @@ pub(super) fn open(path: &Path) -> Result<Slide> {
     ] {
         if offset != 0 {
             let block = reader.associated_block(offset).with_context(|| {
-                Text::pair(
-                    format!("KFB 关联图 {name}"),
-                    format!("KFB associated image {name}"),
+                Text::template(
+                    "KFB 关联图 {0}",
+                    "KFB associated image {0}",
+                    &[name.to_string()],
                 )
             })?;
             reader.associated.insert(name.to_owned(), block);
@@ -233,12 +235,10 @@ impl Kfb {
                 .with_guessed_format()?
                 .into_decoder()
                 .with_context(|| {
-                    Text::pair(
-                        format!("KFB 图像编码无法解码（头部声明：{}）", self.compression),
-                        format!(
-                            "Unsupported KFB image encoding (header reports {})",
-                            self.compression
-                        ),
+                    Text::template(
+                        "KFB 图像编码无法解码（头部声明：{0}）",
+                        "Unsupported KFB image encoding (header reports {0})",
+                        std::slice::from_ref(&self.compression),
                     )
                 })?;
             let (w, h) = decoder.dimensions();
@@ -301,9 +301,10 @@ impl Reader for Kfb {
                     continue;
                 };
                 let decoded = self.decode(block).with_context(|| {
-                    Text::pair(
-                        format!("KFB 层 {level} 图块 ({tx}, {ty})"),
-                        format!("KFB tile ({tx}, {ty}) at level {level}"),
+                    Text::template(
+                        "KFB 层 {0} 图块 ({1}, {2})",
+                        "KFB tile ({1}, {2}) at level {0}",
+                        &[level.to_string(), tx.to_string(), ty.to_string()],
                     )
                 })?;
                 let left = tx * size;

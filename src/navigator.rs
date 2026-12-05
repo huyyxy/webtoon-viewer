@@ -32,7 +32,7 @@ impl Navigator {
         p: Palette,
     ) {
         let Some(texture) = preview else {
-            ui.label(lang.text("全景预览尚未就绪", "Overview unavailable"));
+            ui.label(lang.ui_text("全景预览尚未就绪", "Overview unavailable"));
             return;
         };
         let width = ui.available_width();
@@ -110,7 +110,7 @@ impl Navigator {
         }
         response
             .on_hover_cursor(egui::CursorIcon::Crosshair)
-            .on_hover_text(lang.text(
+            .on_hover_text(lang.ui_text(
                 "点击定位，拖动视野框平移",
                 "Click to center or drag the viewport to pan",
             ));
@@ -135,7 +135,7 @@ mod tests {
         let mut nav = Navigator::default();
         let mut render = |events| {
             nav.update(camera.visible(canvas));
-            let output = ctx.run(
+            let output = ctx.run_ui(
                 egui::RawInput {
                     events,
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(300., 300.))),

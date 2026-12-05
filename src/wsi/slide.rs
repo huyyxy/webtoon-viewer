@@ -104,9 +104,10 @@ fn load() -> Result<Api> {
             Err(error) => failures.push(format!("{}: {error}", path.display())),
         }
     }
-    bail!(Text::pair(
-        format!("无法加载 OpenSlide 4：{}", failures.join(" | ")),
-        format!("Couldn’t load OpenSlide 4: {}", failures.join(" | "))
+    bail!(Text::template(
+        "无法加载 OpenSlide 4：{0}",
+        "Couldn’t load OpenSlide 4: {0}",
+        &[failures.join(" | ")]
     ));
 }
 
@@ -148,9 +149,10 @@ pub(super) fn probe(path: &Path) -> Result<Option<Slide>> {
         return Ok(None);
     };
     let handle = NonNull::new(unsafe { (api.open)(name.as_ptr()) }).with_context(|| {
-        Text::pair(
-            format!("OpenSlide 无法打开 {vendor} 切片或其配套文件"),
-            format!("OpenSlide couldn’t open the {vendor} slide or its companion files"),
+        Text::template(
+            "OpenSlide 无法打开 {0} 切片或其配套文件",
+            "OpenSlide couldn’t open the {0} slide or its companion files",
+            std::slice::from_ref(&vendor),
         )
     })?;
     let mut reader = NativeSlide {

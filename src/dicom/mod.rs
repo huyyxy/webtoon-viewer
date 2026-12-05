@@ -1,4 +1,4 @@
-use crate::i18n::{Language, Text};
+use crate::i18n::Text;
 mod compat;
 mod pixels;
 
@@ -330,14 +330,11 @@ pub fn catalog(path: &Path, cancelled: impl Fn() -> bool) -> Result<Catalog> {
             let details = warnings
                 .first()
                 .map_or(String::new(), |s| format!(": {}", s.get(lang)));
-            match lang {
-                Language::Chinese => {
-                    format!("目录未找到可列出的 DICOM 图像（检查 {files} 个文件）{details}")
-                }
-                Language::English => {
-                    format!("No DICOM images found. Files scanned: {files}{details}")
-                }
-            }
+            lang.format(
+                "目录未找到可列出的 DICOM 图像（检查 {0} 个文件）{1}",
+                "No DICOM images found. Files scanned: {0}{1}",
+                &[files.to_string(), details],
+            )
         }))
     );
     let studies = studies
@@ -568,9 +565,10 @@ fn frame_selectors(
             )
         {
             result.push((
-                Text::pair(
-                    format!("维度 {} {}", i + 1, tag),
-                    format!("Dimension {} {}", i + 1, tag),
+                Text::template(
+                    "维度 {0} {1}",
+                    "Dimension {0} {1}",
+                    &[(i + 1).to_string(), tag.to_string()],
                 ),
                 value.to_string(),
             ));

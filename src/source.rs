@@ -57,9 +57,10 @@ enum Document {
 
 fn open_document(path: &Path, mode: FolderMode, cancelled: impl Fn() -> bool) -> Result<Document> {
     let metadata = path.metadata().with_context(|| {
-        Text::pair(
-            format!("无法访问 {}", path.display()),
-            format!("Couldn’t access {}", path.display()),
+        Text::template(
+            "无法访问 {0}",
+            "Couldn’t access {0}",
+            &[path.display().to_string()],
         )
     })?;
     if metadata.is_dir() {
@@ -92,6 +93,13 @@ fn open_document(path: &Path, mode: FolderMode, cancelled: impl Fn() -> bool) ->
             "请选择影像文件或 DICOM 检查目录",
             "Choose an image file or a DICOM study folder"
         ));
+    }
+    if comic::is_archive(path) {
+        let root = path.canonicalize()?;
+        return Ok(Document::Comic(comic::Book {
+            chapters: vec![root.clone()],
+            root,
+        }));
     }
     if let Some(slide) = wsi::Slide::probe(path)? {
         return Ok(Document::Slide(slide));
@@ -269,7 +277,7 @@ fn run(inbox: &Inbox, tx: &mpsc::SyncSender<(Ticket, Event)>, ctx: &egui::Contex
         match (doc.as_mut(), plan) {
             (_, Some(Plan::Chapter(path))) => {
                 decoder = comic::Decoder::default();
-                match comic::pages(&path, || cancelled(true)) {
+                match decoder.pages(&path, || cancelled(true)) {
                     Ok(pages) => send(Event::Pages(pages), true),
                     Err(e) => send(Event::Failure(e), true),
                 }
@@ -537,6 +545,21 @@ mod worker_tests {
             open_document(folder.path(), FolderMode::Auto, || false)?,
             Document::Exam(_)
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn open_standalone_archive_as_single_chapter() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let path = tmp.path().join("第1话.zip");
+        zip::ZipWriter::new(std::fs::File::create(&path)?).finish()?;
+        for mode in [FolderMode::Auto, FolderMode::Comic] {
+            let Document::Comic(book) = open_document(&path, mode, || false)? else {
+                panic!("expected standalone comic");
+            };
+            assert_eq!(book.root, path.canonicalize()?);
+            assert_eq!(book.chapters, [book.root]);
+        }
         Ok(())
     }
 

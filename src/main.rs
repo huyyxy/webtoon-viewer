@@ -27,7 +27,7 @@ fn main() -> anyhow::Result<()> {
         return source::inspect(&PathBuf::from(path));
     }
 
-    let mut setup = egui_wgpu::WgpuSetupCreateNew::default();
+    let mut setup = egui_wgpu::WgpuSetupCreateNew::without_display_handle();
     if cfg!(target_os = "macos") {
         setup.instance_descriptor.backends = wgpu::Backends::METAL;
     } else if cfg!(target_os = "windows") {

@@ -4,6 +4,8 @@
 
 Webtoon Viewer is a local vertical comic reader for macOS and Windows. Open a folder, read its chapters as continuous strips, and pick up where you left off on the next launch. Based on BitPath Viewer, it also opens individual images, PNG masks, whole-slide pathology images and grayscale DICOM studies.
 
+Use the globe in the upper-right toolbar to switch between Simplified Chinese, English, Tibetan, Uyghur, Kazakh (Arabic script), Korean (China), Korean (North Korea, Munhwaŏ), Korean (South Korea, standard), Sichuan Yi, Zhuang, Japanese, Traditional Chinese (繁體中文), Indonesian, Malay, Thai, Vietnamese, Filipino, Burmese, Khmer and Lao. Singapore English (en-SG), Singapore Mandarin (zh-SG, Simplified Chinese) and Brunei Malay (ms-BN) have separate menu entries. Translations and fonts are bundled for offline use.
+
 ## Comic folder structure
 
 **Use one folder per book, one subfolder per chapter, and put the page images directly inside each chapter folder.** A chapter can contain a single long image or multiple pages in any mix of PNG, JPG/JPEG and WebP.
@@ -31,6 +33,8 @@ Chapters and pages use natural filename order. Numbers are compared by value, so
 ![Webtoon Viewer displaying a chapter with the chapter selector above panels of Sakuragi taking a rebound and passing the ball](./assets/comic-reader.webp)
 
 The [sample page](./assets/examples/slam-dunk/chapter-01/1.webp) is an ImageGen-generated *Slam Dunk* fan comic. In a local checkout, choose **Open Folder** and select [assets/examples/slam-dunk](./assets/examples/slam-dunk) to read it.
+
+Open or drop a CBZ/ZIP to read it as one chapter. A series folder can mix chapter folders and archives, such as `Chapter 1/`, `Chapter 2.cbz` and `Chapter 10.zip`. Nested PNG, JPEG and WebP pages are naturally sorted by path component. Bookmarks retain the full member path and position within the page. Stored and Deflate-compressed, unencrypted image entries are supported.
 
 ## Reading controls and bookmarks
 

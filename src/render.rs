@@ -365,8 +365,8 @@ impl GrayGpu {
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("DICOM view"),
-            bind_group_layouts: &[&layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
         });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("DICOM view"),
@@ -390,7 +390,7 @@ impl GrayGpu {
                 compilation_options: Default::default(),
                 targets: &[Some(state.target_format.into())],
             }),
-            multiview: None,
+            multiview_mask: None,
             cache: None,
         });
         Self {
@@ -405,9 +405,10 @@ impl GrayGpu {
         let limit = device.limits().max_texture_dimension_2d;
         anyhow::ensure!(
             frame.width.max(frame.height) <= limit,
-            Text::pair(
-                format!("DICOM 帧尺寸超出 GPU 纹理限制（{limit}）"),
-                format!("Frame exceeds the GPU texture size limit ({limit} pixels)")
+            Text::template(
+                "DICOM 帧尺寸超出 GPU 纹理限制（{0}）",
+                "Frame exceeds the GPU texture size limit ({0} pixels)",
+                &[limit.to_string()]
             )
         );
         let size = wgpu::Extent3d {

@@ -228,9 +228,10 @@ fn checked_pixels(width: u32, height: u32) -> Result<usize> {
     let count = u64::from(width) * u64::from(height);
     ensure!(
         count > 0 && count <= (MAX_IMAGE_BYTES / 4) as u64,
-        Text::pair(
-            format!("影像区域尺寸超出解码预算：{width} × {height}"),
-            format!("Image region exceeds the decoder’s size limit ({width} × {height})")
+        Text::template(
+            "影像区域尺寸超出解码预算：{0} × {1}",
+            "Image region exceeds the decoder’s size limit ({0} × {1})",
+            &[width.to_string(), height.to_string()]
         )
     );
     Ok(count as usize)
