@@ -24,10 +24,17 @@ def filename(locale):
     return "index.html" if locale == "zh-CN" else f"{locale}.html"
 
 
+def menu_order(locale):
+    base = locale.split("-", 1)[0]
+    priority = {"zh": 0, "en": 1}.get(base, 2)
+    # Keep the default edition first within each pinned group.
+    return priority, base, locale not in {"zh-CN", "en-US"}, locale
+
+
 def load_catalogs():
     catalogs = {
         path.stem: json.loads(path.read_text(encoding="utf-8"))
-        for path in sorted((WEB / "i18n").glob("*.json"))
+        for path in sorted((WEB / "i18n").glob("*.json"), key=lambda path: menu_order(path.stem))
     }
     for locale, base in BASE.items():
         catalogs[locale] = {**catalogs[base], **catalogs[locale]}

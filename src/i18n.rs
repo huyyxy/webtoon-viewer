@@ -32,31 +32,32 @@ pub enum Language {
 }
 
 impl Language {
+    // Chinese and English first, then by base language code. Keep variants together.
     pub const MENU: [(Self, &'static str); 24] = [
         (Self::Chinese, "简体中文"),
+        (Self::TraditionalChinese, "繁體中文"),
+        (Self::ChineseSingapore, "华语（新加坡）"),
         (Self::English, "English (US)"),
+        (Self::EnglishSingapore, "English (Singapore)"),
         (Self::Tibetan, "བོད་ཡིག"),
-        (Self::Uyghur, "ئۇيغۇرچە"),
+        (Self::Filipino, "Filipino"),
+        (Self::Indonesian, "Bahasa Indonesia"),
+        (Self::Yi, "ꆈꌠꁱꂷ"),
+        (Self::Japanese, "日本語"),
         (Self::Kazakh, "قازاقشا"),
+        (Self::Khmer, "ខ្មែរ"),
         (Self::KoreanChina, "중국 조선어"),
         (Self::KoreanNorth, "조선문화어"),
         (Self::KoreanSouth, "한국어 (표준어)"),
-        (Self::Yi, "ꆈꌠꁱꂷ"),
-        (Self::Zhuang, "Vahcuengh"),
-        (Self::Japanese, "日本語"),
-        (Self::TraditionalChinese, "繁體中文"),
-        (Self::Indonesian, "Bahasa Indonesia"),
-        (Self::Malay, "Bahasa Melayu"),
-        (Self::Thai, "ไทย"),
-        (Self::Vietnamese, "Tiếng Việt"),
-        (Self::Filipino, "Filipino"),
-        (Self::Burmese, "မြန်မာဘာသာ"),
-        (Self::Khmer, "ខ្មែរ"),
         (Self::Lao, "ລາວ"),
-        (Self::EnglishSingapore, "English (Singapore)"),
-        (Self::ChineseSingapore, "华语（新加坡）"),
-        (Self::MalayBrunei, "Bahasa Melayu (Brunei)"),
         (Self::MongolianCyrillic, "Монгол хэл (кирилл)"),
+        (Self::Malay, "Bahasa Melayu"),
+        (Self::MalayBrunei, "Bahasa Melayu (Brunei)"),
+        (Self::Burmese, "မြန်မာဘာသာ"),
+        (Self::Thai, "ไทย"),
+        (Self::Uyghur, "ئۇيغۇرچە"),
+        (Self::Vietnamese, "Tiếng Việt"),
+        (Self::Zhuang, "Vahcuengh"),
     ];
 
     pub fn text<'a>(self, chinese: &'a str, english: &'a str) -> &'a str {
@@ -194,7 +195,11 @@ impl Text {
     }
 
     pub fn compose(f: impl Fn(Language) -> String) -> Self {
-        Self::Composed(Box::new(Language::MENU.map(|(lang, _)| f(lang))))
+        let mut values = std::array::from_fn(|_| String::new());
+        for (language, _) in Language::MENU {
+            values[language as usize] = f(language);
+        }
+        Self::Composed(Box::new(values))
     }
 }
 

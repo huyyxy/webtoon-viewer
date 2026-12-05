@@ -74,7 +74,10 @@ mod tests {
         crate::theme::install_fonts(&ctx, Language::default());
         let _ = ctx.run_ui(Default::default(), |ui| {
             let font = FontId::proportional(14.0);
-            for (lang, label) in Language::MENU.into_iter().skip(2) {
+            for (lang, label) in Language::MENU {
+                if matches!(lang, Language::Chinese | Language::English) {
+                    continue;
+                }
                 for key in reference.keys() {
                     let value = match lang {
                         Language::EnglishSingapore
