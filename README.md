@@ -82,7 +82,7 @@ open "dist/Webtoon Viewer.app"
 
 The last two commands build and open an app for the current Mac's architecture. Run `bash scripts/package-macos.sh` to also build the DMG. Windows packaging uses PowerShell 7, NSIS and the [Windows packaging script](scripts/package-windows.ps1). Both platforms require Python 3 for packaging and write artifacts to `dist/`.
 
-Pushes to `main` build and smoke-test Apple Silicon and Windows x64 packages. A new `vMAJOR.MINOR.PATCH` tag matching the package version also builds the Intel Mac package and deploys the tested installers and download site to GitHub Pages. Set the Pages source to **GitHub Actions** and allow release tags in the deployment environment. For a local preview, run `python3 web/build.py` and open `dist/site/index.html`. [Release workflow](.github/workflows/packages.yml)
+Push a new `vMAJOR.MINOR.PATCH` tag matching the package version to build and smoke-test the Apple Silicon, Intel Mac, and Windows x64 packages and deploy the tested installers and download site to GitHub Pages. Set the Pages source to **GitHub Actions** and allow release tags in the deployment environment. For a local preview, run `python3 web/build.py` and open `dist/site/index.html`. [Release workflow](.github/workflows/packages.yml)
 
 ## Code guide
 

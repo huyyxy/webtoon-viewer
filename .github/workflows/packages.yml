@@ -1,9 +1,6 @@
 name: Build and smoke-test packages
 on:
-  workflow_dispatch:
-  pull_request:
   push:
-    branches: [main]
     tags: ['v*']
 
 permissions:
@@ -11,16 +8,11 @@ permissions:
 
 jobs:
   packages:
-    if: github.event_name != 'push' || !github.event.deleted
+    if: github.event.created
     strategy:
       fail-fast: false
       matrix:
         os: [macos-15, macos-15-intel, windows-2022]
-        release:
-          - ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
-        exclude:
-          - os: macos-15-intel
-            release: false
     runs-on: ${{ matrix.os }}
     env:
       PYTHONUTF8: "1"

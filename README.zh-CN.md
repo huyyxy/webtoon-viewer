@@ -82,7 +82,7 @@ open "dist/Webtoon Viewer.app"
 
 最后两条命令在 Mac 上执行，生成并打开适用于本机架构的应用。要同时生成 DMG，运行 `bash scripts/package-macos.sh`。Windows 使用 PowerShell 7、NSIS 和 [Windows 打包脚本](scripts/package-windows.ps1)。两端打包均需要 Python 3，产物写入 `dist/`。
 
-推送到 `main` 时，CI 构建 Apple Silicon 和 Windows x64 包并跑回归检查。推送与项目版本一致的新 `vMAJOR.MINOR.PATCH` 标签时，还会构建 Intel Mac 包，再将测试通过的安装包和下载页部署到 GitHub Pages。Pages 发布源应设为 **GitHub Actions**，部署环境须允许发布标签。本地预览可运行 `python3 web/build.py`，然后打开 `dist/site/index.html`。[发布工作流](.github/workflows/packages.yml)
+推送与项目版本一致的新 `vMAJOR.MINOR.PATCH` 标签时，CI 会构建并测试 Apple Silicon、Intel Mac 和 Windows x64 安装包，再将安装包和下载页部署到 GitHub Pages。Pages 发布源应设为 **GitHub Actions**，部署环境须允许发布标签。本地预览可运行 `python3 web/build.py`，然后打开 `dist/site/index.html`。[发布工作流](.github/workflows/packages.yml)
 
 ## 代码入口
 
