@@ -38,6 +38,8 @@ The [sample comic page](./assets/examples/pageant/chapter-01/1.webp) was created
 
 Open or drop a CBZ/ZIP to read it as one chapter. A series folder can mix chapter folders and archives, such as `Chapter 1/`, `Chapter 2.cbz` and `Chapter 10.zip`. Nested PNG, JPEG and WebP pages are naturally sorted by path component. Bookmarks retain the full member path and position within the page. Stored and Deflate-compressed, unencrypted image entries are supported.
 
+When there is only one chapter, the navigation menu lists image filenames. Select a file to jump to it without changing zoom or interrupting continuous reading. With multiple chapters, the menu lists chapters.
+
 ## Reading controls and bookmarks
 
 Open the palette icon in the upper-right toolbar to choose from 14 appearance themes, including Daylight and Night, six Dopamine colors, and six Tibetan palettes. Select a card and click **Apply theme** to save the choice for the next launch. The Tibetan palettes use a sandy texture on the toolbar and status bar, with a subtler grain behind the artwork.

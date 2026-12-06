@@ -11,6 +11,8 @@ pub struct Reader {
     pub book: Book,
     pub chapter: usize,
     pages: Vec<Page>,
+    image_labels: Vec<String>,
+    jump: Option<usize>,
     // Cumulative heights in units of the reading width.
     starts: Vec<f64>,
     textures: HashMap<Band, TextureHandle>,
@@ -38,6 +40,8 @@ impl Reader {
             book,
             chapter,
             pages: vec![],
+            image_labels: vec![],
+            jump: None,
             starts: vec![],
             textures: HashMap::new(),
             pending: None,
@@ -53,6 +57,8 @@ impl Reader {
     pub fn change(&mut self, index: usize) -> Plan {
         self.chapter = index;
         self.pages.clear();
+        self.image_labels.clear();
+        self.jump = None;
         self.canvas = None;
         self.textures.clear();
         self.pending = None;
@@ -76,6 +82,31 @@ impl Reader {
                 .position(|p| p.path == self.book.chapters[self.chapter].join(&b.page))
         {
             self.anchor = (i, b.fraction.clamp(0., 1.));
+        }
+        if self.book.chapters.len() == 1 {
+            let mut seen = HashSet::new();
+            let mut duplicates = HashSet::new();
+            for page in &pages {
+                let name = page.path.file_name().unwrap_or_default();
+                if !seen.insert(name) {
+                    duplicates.insert(name);
+                }
+            }
+            self.image_labels = pages
+                .iter()
+                .map(|page| {
+                    let name = page.path.file_name().unwrap_or_default();
+                    if duplicates.contains(name) {
+                        page.path
+                            .strip_prefix(&self.book.chapters[0])
+                            .unwrap_or(&page.path)
+                            .to_string_lossy()
+                            .into_owned()
+                    } else {
+                        name.to_string_lossy().into_owned()
+                    }
+                })
+                .collect();
         }
         self.pages = pages;
     }
@@ -110,40 +141,64 @@ impl Reader {
             Err(err) => self.pages[band.page].error = Some(crate::i18n::Text::image_error(err)),
         }
     }
-    pub fn controls(&self, ui: &mut egui::Ui, lang: Language) -> Option<usize> {
-        let mut selected = self.chapter;
-        let label = |i: usize| {
-            self.book.chapters[i]
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-        };
-        if ui
-            .add_enabled(
-                selected > 0,
-                egui::Button::new(lang.ui_text("上一话", "Previous")),
+    // Image jumps stay in this reader. Only chapter changes need the worker.
+    pub fn controls(&mut self, ui: &mut egui::Ui, lang: Language) -> Option<usize> {
+        let images = !self.image_labels.is_empty();
+        let (current, count, prev, next) = if images {
+            (
+                self.anchor.0,
+                self.image_labels.len(),
+                lang.ui_text("上一张", "Previous image"),
+                lang.ui_text("下一张", "Next image"),
             )
+        } else {
+            (
+                self.chapter,
+                self.book.chapters.len(),
+                lang.ui_text("上一话", "Previous"),
+                lang.ui_text("下一话", "Next"),
+            )
+        };
+        let label = |i: usize| {
+            if images {
+                std::borrow::Cow::Borrowed(self.image_labels[i].as_str())
+            } else {
+                self.book.chapters[i]
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+            }
+        };
+        let mut target = None;
+        if ui
+            .add_enabled(current > 0, egui::Button::new(prev))
             .clicked()
         {
-            selected -= 1;
+            target = current.checked_sub(1);
         }
-        egui::ComboBox::from_id_salt("comic chapters")
-            .selected_text(label(selected))
+        egui::ComboBox::from_id_salt(("comic navigation", images))
+            .selected_text(label(current))
             .show_ui(ui, |ui| {
-                for i in 0..self.book.chapters.len() {
-                    ui.selectable_value(&mut selected, i, label(i));
+                for i in 0..count {
+                    if ui.selectable_label(i == current, label(i)).clicked() {
+                        target = Some(i);
+                    }
                 }
             });
         if ui
-            .add_enabled(
-                selected + 1 < self.book.chapters.len(),
-                egui::Button::new(lang.ui_text("下一话", "Next")),
-            )
+            .add_enabled(current + 1 < count, egui::Button::new(next))
             .clicked()
         {
-            selected += 1;
+            target = Some(current + 1);
         }
-        (selected != self.chapter).then_some(selected)
+        if images {
+            if target.is_some() {
+                self.jump = target;
+            }
+            None
+        } else {
+            target.filter(|&i| i != current)
+        }
     }
     pub fn fit(&mut self) {
         self.fixed_width_px = None;
@@ -235,15 +290,28 @@ impl Reader {
             .map_or(available, |px| px / ui.ctx().pixels_per_point());
         let w = f64::from(width);
         let total = (self.starts.last().unwrap() * w) as f32;
-        let bottom = (total - ui.available_height()).max(0.);
+        let jump = self.jump.take();
+        if let Some(i) = jump {
+            self.anchor = (i, 0.);
+        }
+        // Allow a short final slice to reach the top when explicitly selected.
+        let mut extent = total;
+        if !self.image_labels.is_empty() {
+            extent = extent.max((self.starts[self.anchor.0] * w) as f32 + ui.available_height());
+        }
+        let bottom = (extent - ui.available_height()).max(0.);
         let mut area = egui::ScrollArea::new([width > available, true])
             .id_salt(("comic", &self.book.root, self.chapter))
             .auto_shrink([false; 2]);
-        if width != self.width {
+        if width != self.width || jump.is_some() {
             let (i, f) = self.anchor;
             let y = self.starts[i] + (self.starts[i + 1] - self.starts[i]) * f64::from(f);
             let mut top = (y * w) as f32;
-            let mut left = ((width - available) * 0.5).max(0.);
+            let mut left = if jump.is_some() {
+                self.offset_x
+            } else {
+                ((width - available) * 0.5).max(0.)
+            };
             if let Some((pos, _)) = gesture
                 && self.width > 0.
             {
@@ -260,7 +328,7 @@ impl Reader {
         }
         let out = area.show_viewport(ui, |ui, viewport| {
             let origin = ui.min_rect().min + vec2(((available - width) * 0.5).max(0.), 0.);
-            ui.set_min_size(vec2(width, total));
+            ui.set_min_size(vec2(width, extent));
             let margin = viewport.height() * 0.5;
             let low = (viewport.top() - margin).max(0.);
             let high = (viewport.bottom() + margin).min(total);
@@ -333,7 +401,8 @@ impl Reader {
         });
         self.offset_x = out.state.offset.x;
         let at = f64::from(out.state.offset.y.clamp(0., bottom)) / w;
-        let i = self.page_at(at);
+        // egui stores offsets as f32, so an exact boundary can round down.
+        let i = self.page_at(at + 0.5 / w);
         self.anchor = (
             i,
             ((at - self.starts[i]) / (self.starts[i + 1] - self.starts[i])).clamp(0., 1.) as f32,
@@ -392,6 +461,18 @@ mod tests {
                 .position(|p| p == &chapter)
                 .unwrap();
             reader.install(pages);
+            if reader.book.chapters.len() == 1 {
+                assert_eq!(
+                    reader.image_labels,
+                    [chapter.join("part2/1.png"), chapter.join("part10/1.png")].map(|p| p
+                        .strip_prefix(&chapter)
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned())
+                );
+            } else {
+                assert!(reader.image_labels.is_empty());
+            }
             reader.anchor = (1, 0.625);
             let bookmark = reader.bookmark().unwrap();
             assert_eq!(bookmark.page, std::path::Path::new("part10/1.png"));
@@ -612,5 +693,76 @@ mod tests {
         assert_eq!(rects.len(), 2);
         assert_eq!(rects[0].bottom(), rects[1].top());
         assert_eq!(rects[0].x_range(), rects[1].x_range());
+    }
+    #[test]
+    fn single_source_navigation() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path().canonicalize()?;
+        for (name, height) in [("01.png", 1200), ("02.png", 800), ("03.png", 8)] {
+            image::RgbImage::new(100, height).save(dir.join(name))?;
+        }
+        check_navigation(dir, 3, 1, "png")
+    }
+
+    fn check_navigation(
+        root: std::path::PathBuf,
+        count: usize,
+        first: usize,
+        ext: &str,
+    ) -> anyhow::Result<()> {
+        let book = || Book {
+            root: root.clone(),
+            chapters: vec![root.clone()],
+        };
+        let mut decoder = crate::comic::Decoder::default();
+        let mut reader = Reader::new(book(), None);
+        reader.install(decoder.pages(&root, || false)?);
+        assert_eq!(reader.image_labels.len(), count);
+        let ctx = egui::Context::default();
+        let worker = Worker::new(ctx.clone());
+        let mut ticket = Ticket::default();
+        let mut frame = |reader: &mut Reader, events| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(555., 400.))),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run_ui(input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    ui.horizontal(|ui| assert_eq!(reader.controls(ui, Language::English), None));
+                    reader.show(ui, Language::English, &worker, &mut ticket);
+                });
+            });
+        };
+        frame(&mut reader, vec![]);
+        let width = reader.width;
+        for i in (0..count).rev() {
+            assert_eq!(reader.image_labels[i], format!("{:02}.{ext}", i + first));
+            reader.jump = Some(i);
+            frame(&mut reader, vec![]);
+            frame(&mut reader, vec![]);
+            assert_eq!(reader.anchor.0, i);
+            assert_eq!(reader.width, width);
+            let bookmark = reader.bookmark().unwrap();
+            let mut restored = Reader::new(book(), Some(bookmark));
+            restored.install(decoder.pages(&root, || false)?);
+            assert_eq!(restored.anchor, reader.anchor);
+        }
+        reader.jump = Some(1);
+        frame(&mut reader, vec![]);
+        frame(
+            &mut reader,
+            vec![
+                egui::Event::PointerMoved(egui::pos2(170., 170.)),
+                egui::Event::MouseWheel {
+                    phase: egui::TouchPhase::Move,
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: vec2(0., 12.),
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        assert_eq!(reader.anchor.0, 0);
+        Ok(())
     }
 }
