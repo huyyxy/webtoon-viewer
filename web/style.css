@@ -35,7 +35,19 @@ header > a:last-child:hover { text-decoration: underline; }
 .platforms { width: fit-content; margin: 0 0 18px; font: 650 14px/1.4 ui-monospace, monospace; }
 .platforms span { color: #805c18; }
 h1 { max-width: 17em; font-size: clamp(34px, 3.6vw, 56px); line-height: 1.19; letter-spacing: -.04em; margin: 0; white-space: pre-line; text-wrap: balance; }
-.details { max-width: 37em; margin: 16px 0 24px; color: #514126; line-height: 1.75; }
+.details { max-width: 37em; margin: 16px 0; color: #514126; line-height: 1.75; }
+.archive-formats {
+  display: grid; grid-template-columns: repeat(4, max-content); gap: 6px;
+  list-style: none; margin: 0 0 24px; padding: 0;
+  font: 650 13px/1.5 ui-monospace, monospace;
+}
+.archive-formats li {
+  padding: 4px 9px; border: 1px solid #99650052; border-radius: 6px;
+  background: #fff8dd80; text-align: center;
+}
+@media (min-width: 741px) and (max-width: 1060px), (max-width: 490px) {
+  .archive-formats { grid-template-columns: repeat(2, max-content); }
+}
 .reader-preview { display: block; width: 100%; height: auto; border-radius: 9px; box-shadow: 0 12px 28px -10px #68430285; }
 .features {
   list-style: none; margin: 0; padding: 22px clamp(28px, 4vw, 58px);

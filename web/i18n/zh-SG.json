@@ -2,6 +2,5 @@
   "name": "华语（新加坡）",
   "downloads": "下载电脑版",
   "lead": "拖入漫画压缩包，\n一话接一话往下读。",
-  "details": "打开文件夹、CBZ 或 ZIP，PNG、JPEG 和 WebP 会按文件名排好，等宽连成一话。下次打开，直接回到上次看到的那一格。",
   "other_formats": "也可查看单张图片、病理切片和灰阶 DICOM 影像。"
 }

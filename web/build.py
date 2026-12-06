@@ -9,6 +9,7 @@ from string import Template
 
 WEB = Path(__file__).resolve().parent
 ROOT = WEB.parent
+ARCHIVE_PAIRS = [("ZIP", "CBZ"), ("7Z", "CB7"), ("RAR", "CBR"), ("TAR", "CBT")]
 PLATFORMS = [
     ("macOS", "Apple Silicon · arm64", "aarch64-apple-darwin.dmg"),
     ("macOS", "Intel · x86_64", "x86_64-apple-darwin.dmg"),
@@ -81,6 +82,7 @@ def build():
     shutil.copy2(ROOT / "assets/bitpath.png", args.output / "icon.png")
     shutil.copy2(WEB / "mango-pageant.webp", args.output / "mango-pageant.webp")
     template = Template((WEB / "index.html").read_text(encoding="utf-8"))
+    archive_labels = [" / ".join(pair) for pair in ARCHIVE_PAIRS]
     catalogs = load_catalogs()
     for locale, messages in catalogs.items():
         copy = {key: escape(value) for key, value in messages.items()}
@@ -104,6 +106,9 @@ def build():
             chapter_one=copy["chapter"].format(n=1), chapter_two=copy["chapter"].format(n=2),
             chapter_ten=copy["chapter"].format(n=10), language_count=len(catalogs),
             language_examples=examples,
+            archive_count=sum(map(len, ARCHIVE_PAIRS)),
+            archive_formats=" · ".join(archive_labels),
+            archive_items="".join(f"<li>{label}</li>" for label in archive_labels),
             cards=download_cards(packages, args.tag, copy),
         )
         (args.output / f"{locale}.html").write_text(page, encoding="utf-8")

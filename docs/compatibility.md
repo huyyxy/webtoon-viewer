@@ -2,14 +2,23 @@
 
 ## Comic folders and archives
 
-The desktop **Open Folder** action, folder drops and startup directory arguments use the same routing. A readable DICOM study takes precedence, including an extensionless image in a nested folder. Otherwise the reader looks for chapter folders and CBZ/ZIP, CB7/7Z, CBR/RAR or CBT/TAR archives directly inside the selected directory. If neither is found, it treats loose page images in that directory as one chapter. The terminal `--inspect` command scans directories for DICOM.
+Version 0.4.0 reads these eight extensions directly, without external extraction tools. Each archive opens as one chapter. Use unencrypted, single-volume archives.
+
+| Archive | Standard | Comic | Notes |
+| --- | --- | --- | --- |
+| ZIP | `.zip` | `.cbz` | Store and Deflate only. Pages are read by name. |
+| 7-Zip | `.7z` | `.cb7` | A sequential pass caches pages for random access, including in solid archives. |
+| RAR | `.rar` | `.cbr` | The reader opens one volume and caches its images. |
+| TAR | `.tar` | `.cbt` | Plain TAR only. Outer compression such as `.tar.gz` is unsupported. |
+
+The desktop **Open Folder** action, folder drops and startup directory arguments use the same routing. A readable DICOM study takes precedence, including an extensionless image in a nested folder. Otherwise the reader looks for chapter folders and supported archives directly inside the selected directory. If neither is found, it treats loose page images in that directory as one chapter. The terminal `--inspect` command scans directories for DICOM.
 
 | Input or condition | Current behavior |
 | --- | --- |
 | Chapter layout | PNG, JPG/JPEG and WebP pages can be mixed. Extensions are case-insensitive. Hidden entries whose names begin with a dot are skipped. A chapter can consist of one tall image. TIFF uses the slide viewer through **Open File**. |
 | Ordering | Chapters and pages are sorted by filename, comparing runs of ASCII digits numerically. If the book contains chapter folders or archives, loose images in its root are skipped. |
-| CBZ and ZIP | Each archive is one chapter. PNG, JPEG and WebP entries may be nested and are ordered naturally by path component. Stored and Deflate-compressed entries are supported. Encrypted entries cannot be read. Each image file inside the archive is limited to 256 MiB after decompression, before image decoding. |
-| CB7/7Z, CBR/RAR and CBT/TAR | Same image formats and ordering as CBZ. Use single-volume, unencrypted archives and plain TAR. Encoded images are cached in a temporary file for the active chapter. Limits are 256 MiB per image and 8 GiB of declared uncompressed content per archive. |
+| All archives | Nested PNG, JPEG and WebP entries are ordered naturally by path component. Each image file is limited to 256 MiB after extraction, before image decoding. |
+| 7Z/CB7, RAR/CBR and TAR/CBT | The total declared uncompressed size is limited to 8 GiB, including non-image entries. Encoded images are cached in a temporary file until the chapter is closed or replaced. |
 | Comic decode budget | Up to 67,108,864 pixels and 256 MiB of decoded samples per source page. The reader keeps one decoded source page and paints bands around the viewport. A failed page displays its filename and error in place. |
 | Display resolution | The layout uses the oriented source dimensions. Bands from images wider than 2,048 pixels are downsampled for display, including at the Actual Size layout width. |
 | Single-image and DICOM budgets | An individual raster image or a single DICOM frame is limited to 16,777,216 pixels. The DICOM object size limit is 384 MiB. |

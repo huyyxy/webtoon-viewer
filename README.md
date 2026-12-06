@@ -2,7 +2,22 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-Webtoon Viewer is a local vertical comic reader for macOS and Windows. Open a comic folder or a CBZ/ZIP, CB7/7Z, CBR/RAR or CBT/TAR archive, read each chapter as a continuous strip, and pick up where you left off on the next launch. Based on BitPath Viewer, it also opens individual images, PNG masks, whole-slide pathology images and grayscale DICOM studies.
+Webtoon Viewer is an offline vertical comic reader for macOS and Windows. Drop a folder or archive into the window, scroll through each chapter as one continuous strip, and return to the same spot next time. Based on BitPath Viewer, it also opens individual images, PNG masks, whole-slide pathology images and grayscale DICOM studies.
+
+## Supported comic formats
+
+**v0.4.0 adds 7Z, CB7, RAR, CBR, TAR and CBT** alongside ZIP and CBZ. All eight extensions work without an external extractor. Open one archive as a chapter or mix archives and chapter folders in a single book.
+
+| Archive family | Standard extension | Comic extension | How it opens |
+| --- | --- | --- | --- |
+| ZIP | `.zip` | `.cbz` | Reads stored and Deflate-compressed pages on demand |
+| 7-Zip | `.7z` | `.cb7` | Reads sequentially and caches the chapter’s images on disk |
+| RAR | `.rar` | `.cbr` | Reads a single volume and caches its images on disk |
+| TAR | `.tar` | `.cbt` | Reads plain TAR without an outer compression layer such as `.tar.gz` |
+
+Use unencrypted, single-volume archives. Images can be nested in subfolders. Each image file is limited to 256 MiB after extraction. For 7-Zip, RAR and TAR, including their comic extensions, the total uncompressed size is limited to 8 GiB. The temporary disk cache is released when you switch or close chapters. See [format coverage](docs/compatibility.md) for details.
+
+## Interface languages
 
 Use the globe in the upper-right toolbar to switch between Simplified Chinese, English, Tibetan, Uyghur, Kazakh (Arabic script), Korean (China), Korean (North Korea, Munhwaŏ), Korean (South Korea, standard), Sichuan Yi, Zhuang, Japanese, Traditional Chinese (繁體中文), Indonesian, Malay, Thai, Vietnamese, Filipino, Burmese, Khmer, Lao and Mongolian (Cyrillic). Singapore English (en-SG), Singapore Mandarin (zh-SG, Simplified Chinese) and Brunei Malay (ms-BN) have separate menu entries. Translations and fonts are bundled for offline use.
 
@@ -10,7 +25,7 @@ When software gets translated, the major languages of wealthier countries often 
 
 ## Comic folder structure
 
-A book folder can contain chapter folders, CBZ/ZIP, CB7/7Z, CBR/RAR or CBT/TAR archives, or both. For an unpacked chapter, put the page images directly in its folder. A chapter can contain a single long image or multiple pages in any mix of PNG, JPG/JPEG and WebP.
+A chapter can be one long image or a mix of PNG, JPG/JPEG and WebP pages. For an unpacked chapter, put the images directly in the chapter folder.
 
 ```text
 Book/
@@ -19,15 +34,17 @@ Book/
 │   ├── 1.jpg
 │   ├── 2.webp
 │   └── 10.png
-└── Chapter 2/
-    └── long-page.jpeg
+├── Chapter 2.cb7
+├── Chapter 3.cbr
+├── Chapter 4.cbt
+└── Chapter 10.cbz
 ```
 
 Choose **Open Folder** or drag the corresponding folder into the window.
 
 | To read | Select | What opens |
 | --- | --- | --- |
-| The whole book | `Book/` | Switch between Chapter 1 and Chapter 2. The root-level `cover.jpg` is skipped. |
+| The whole book | `Book/` | Chapters appear in the order 1, 2, 3, 4, 10. The root-level `cover.jpg` is skipped. |
 | One chapter | `Book/Chapter 1/` | Pages appear in the order `1.jpg → 2.webp → 10.png`, at equal width without gaps. A chapter folder can also stand on its own. |
 
 Chapters and pages use natural filename order. Numbers are compared by value, so zero-padding is optional. If your library contains several books, select the folder for the book you want to read. When a folder also contains readable DICOM images, the viewer opens the DICOM study first.
@@ -36,7 +53,7 @@ Chapters and pages use natural filename order. Numbers are compared by value, so
 
 The [sample comic page](./assets/examples/pageant/chapter-01/1.webp) was created with ImageGen. To read it locally, choose **Open Folder** and select [assets/examples/pageant](./assets/examples/pageant).
 
-Open or drop a CBZ/ZIP, CB7/7Z, CBR/RAR or CBT/TAR archive to read it as one chapter. A series folder can mix chapter folders and archives, such as `Chapter 1/`, `Chapter 2.cbz` and `Chapter 10.zip`. Nested PNG, JPEG and WebP pages are naturally sorted by path component. Bookmarks retain the full member path and position within the page. ZIP supports Store and Deflate. Use unencrypted, single-volume archives. For 7Z, RAR and TAR, the reader temporarily caches image files on disk while the chapter is open (256 MiB per image, 8 GiB total uncompressed archive limit).
+Pages inside archives are sorted naturally by each part of their path. Bookmarks retain the full path inside the archive and your position within the page.
 
 When there is only one chapter, the navigation menu lists image filenames. Select a file to jump to it without changing zoom or interrupting continuous reading. With multiple chapters, the menu lists chapters.
 
@@ -75,7 +92,7 @@ cargo run --locked -- assets/bitpath.png      # Open the bundled standalone imag
 cargo run --locked -- --inspect assets/bitpath.png
 ```
 
-Use `--inspect` for standalone images, slides and DICOM files or study folders. Open comic folders and CBZ/ZIP, CB7/7Z, CBR/RAR or CBT/TAR archives in the desktop reader. For vendor slides that require OpenSlide, install OpenSlide 4 in the development environment. On macOS, use `brew install openslide`. On Windows, place the x64 runtime DLLs beside the executable. The packaging scripts bundle the runtime.
+Use `--inspect` for standalone images, slides and DICOM files or study folders. Open comic folders and archives in the desktop reader. For vendor slides that require OpenSlide, install OpenSlide 4 in the development environment. On macOS, use `brew install openslide`. On Windows, place the x64 runtime DLLs beside the executable. The packaging scripts bundle the runtime.
 
 ```sh
 cargo fmt --check
