@@ -182,8 +182,8 @@ impl Viewer {
             #[cfg(target_os = "macos")]
             let path = dialog
                 .set_title(lang.text(
-                    "打开影像（.cbz、.zip、.svs、.kfb、.tiff、.dcm、.jpg、.png、.webp 等）",
-                    "Open Image (.cbz, .zip, .svs, .kfb, .tiff, .dcm, .jpg, .png, .webp, and more)",
+                    "打开影像（.cbz、.zip、.cb7、.7z、.cbr、.rar、.cbt、.tar、.svs、.kfb、.tiff、.dcm、.jpg、.png、.webp 等）",
+                    "Open Image (.cbz, .zip, .cb7, .7z, .cbr, .rar, .cbt, .tar, .svs, .kfb, .tiff, .dcm, .jpg, .png, .webp, and more)",
                 ))
                 .pick_file();
             #[cfg(not(target_os = "macos"))]
@@ -191,7 +191,8 @@ impl Viewer {
                 let supported = [
                     WSI_EXTENSIONS,
                     &["jpg", "jpeg", "png", "webp"],
-                    &["dcm", "dicom", "ima", "cbz", "zip"],
+                    &["dcm", "dicom", "ima"],
+                    comic::ARCHIVES,
                 ]
                 .concat();
                 dialog
@@ -199,7 +200,10 @@ impl Viewer {
                     .add_filter(lang.text("影像文件", "Image Files"), &supported)
                     .add_filter(lang.text("全片切片", "Whole Slide Images"), WSI_EXTENSIONS)
                     .add_filter("JPEG / PNG / WebP", &["jpg", "jpeg", "png", "webp"])
-                    .add_filter("CBZ / ZIP", &["cbz", "zip"])
+                    .add_filter(
+                        "CBZ / ZIP / CB7 / 7Z / CBR / RAR / CBT / TAR",
+                        comic::ARCHIVES,
+                    )
                     .add_filter("DICOM", &["dcm", "dicom", "ima"])
                     .add_filter(lang.text("所有文件", "All Files"), &["*"])
                     .pick_file()
@@ -1155,8 +1159,8 @@ impl Viewer {
                         lang.ui_text("无法打开影像", "Couldn’t open image")
                     } else {
                         lang.ui_text(
-                            "拖放漫画目录、CBZ/ZIP 文件或影像到此处",
-                            "Drop a comic folder, CBZ/ZIP file or image here",
+                            "拖放漫画目录、CBZ/ZIP、CB7/7Z、CBR/RAR、CBT/TAR 文件或影像到此处",
+                            "Drop a comic folder, CBZ/ZIP, CB7/7Z, CBR/RAR, CBT/TAR file or image here",
                         )
                     };
                     painter.text(

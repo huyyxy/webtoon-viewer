@@ -2,7 +2,7 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-Webtoon Viewer is a local vertical comic reader for macOS and Windows. Open a comic folder or a CBZ/ZIP archive, read each chapter as a continuous strip, and pick up where you left off on the next launch. Based on BitPath Viewer, it also opens individual images, PNG masks, whole-slide pathology images and grayscale DICOM studies.
+Webtoon Viewer is a local vertical comic reader for macOS and Windows. Open a comic folder or a CBZ/ZIP, CB7/7Z, CBR/RAR or CBT/TAR archive, read each chapter as a continuous strip, and pick up where you left off on the next launch. Based on BitPath Viewer, it also opens individual images, PNG masks, whole-slide pathology images and grayscale DICOM studies.
 
 Use the globe in the upper-right toolbar to switch between Simplified Chinese, English, Tibetan, Uyghur, Kazakh (Arabic script), Korean (China), Korean (North Korea, Munhwaŏ), Korean (South Korea, standard), Sichuan Yi, Zhuang, Japanese, Traditional Chinese (繁體中文), Indonesian, Malay, Thai, Vietnamese, Filipino, Burmese, Khmer, Lao and Mongolian (Cyrillic). Singapore English (en-SG), Singapore Mandarin (zh-SG, Simplified Chinese) and Brunei Malay (ms-BN) have separate menu entries. Translations and fonts are bundled for offline use.
 
@@ -10,7 +10,7 @@ When software gets translated, the major languages of wealthier countries often 
 
 ## Comic folder structure
 
-A book folder can contain chapter folders, CBZ/ZIP archives, or both. For an unpacked chapter, put the page images directly in its folder. A chapter can contain a single long image or multiple pages in any mix of PNG, JPG/JPEG and WebP.
+A book folder can contain chapter folders, CBZ/ZIP, CB7/7Z, CBR/RAR or CBT/TAR archives, or both. For an unpacked chapter, put the page images directly in its folder. A chapter can contain a single long image or multiple pages in any mix of PNG, JPG/JPEG and WebP.
 
 ```text
 Book/
@@ -36,7 +36,7 @@ Chapters and pages use natural filename order. Numbers are compared by value, so
 
 The [sample comic page](./assets/examples/pageant/chapter-01/1.webp) was created with ImageGen. To read it locally, choose **Open Folder** and select [assets/examples/pageant](./assets/examples/pageant).
 
-Open or drop a CBZ/ZIP to read it as one chapter. A series folder can mix chapter folders and archives, such as `Chapter 1/`, `Chapter 2.cbz` and `Chapter 10.zip`. Nested PNG, JPEG and WebP pages are naturally sorted by path component. Bookmarks retain the full member path and position within the page. Stored and Deflate-compressed, unencrypted image entries are supported.
+Open or drop a CBZ/ZIP, CB7/7Z, CBR/RAR or CBT/TAR archive to read it as one chapter. A series folder can mix chapter folders and archives, such as `Chapter 1/`, `Chapter 2.cbz` and `Chapter 10.zip`. Nested PNG, JPEG and WebP pages are naturally sorted by path component. Bookmarks retain the full member path and position within the page. ZIP supports Store and Deflate. Use unencrypted, single-volume archives. For 7Z, RAR and TAR, the reader temporarily caches image files on disk while the chapter is open (256 MiB per image, 8 GiB total uncompressed archive limit).
 
 When there is only one chapter, the navigation menu lists image filenames. Select a file to jump to it without changing zoom or interrupting continuous reading. With multiple chapters, the menu lists chapters.
 
@@ -75,7 +75,7 @@ cargo run --locked -- assets/bitpath.png      # Open the bundled standalone imag
 cargo run --locked -- --inspect assets/bitpath.png
 ```
 
-Use `--inspect` for standalone images, slides and DICOM files or study folders. Open comic folders and CBZ/ZIP archives in the desktop reader. For vendor slides that require OpenSlide, install OpenSlide 4 in the development environment. On macOS, use `brew install openslide`. On Windows, place the x64 runtime DLLs beside the executable. The packaging scripts bundle the runtime.
+Use `--inspect` for standalone images, slides and DICOM files or study folders. Open comic folders and CBZ/ZIP, CB7/7Z, CBR/RAR or CBT/TAR archives in the desktop reader. For vendor slides that require OpenSlide, install OpenSlide 4 in the development environment. On macOS, use `brew install openslide`. On Windows, place the x64 runtime DLLs beside the executable. The packaging scripts bundle the runtime.
 
 ```sh
 cargo fmt --check

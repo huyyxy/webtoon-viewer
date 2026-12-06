@@ -2,7 +2,7 @@
 
 [English](README.md) · **简体中文**
 
-Webtoon Viewer 是 macOS 和 Windows 上的本地条漫阅读器。打开漫画文件夹或 CBZ/ZIP 压缩包即可连续阅读，下次启动时回到上次读到的画面。项目从 BitPath Viewer 派生，也支持单图、PNG 掩膜、全视野病理切片和灰阶 DICOM。
+Webtoon Viewer 是 macOS 和 Windows 上的本地条漫阅读器。打开漫画文件夹或 CBZ/ZIP、CB7/7Z、CBR/RAR、CBT/TAR 压缩包即可连续阅读，下次启动时回到上次读到的画面。项目从 BitPath Viewer 派生，也支持单图、PNG 掩膜、全视野病理切片和灰阶 DICOM。
 
 点击工具栏右上角的地球图标可切换界面语言。除简体中文、英文外，还支持藏文、维吾尔文、哈萨克文（阿拉伯字母）、中国朝鲜语、朝鲜文化语、韩国标准语、彝文、壮文、日语、繁体中文、印度尼西亚语、马来语、泰语、越南语、菲律宾语、缅甸语、高棉语、老挝语和蒙古语（西里尔字母）。新加坡英语（en-SG）、新加坡华语（zh-SG，简体）和文莱马来语（ms-BN）可独立选择。译文和字体均随程序提供，可离线使用。
 
@@ -10,7 +10,7 @@ Webtoon Viewer 是 macOS 和 Windows 上的本地条漫阅读器。打开漫画�
 
 ## 漫画目录结构
 
-一部漫画的目录中可以混放章节文件夹和 CBZ/ZIP 压缩包。使用文件夹保存一话时，将图片直接放在该文件夹内。 一话可以只有一张长图，也可以有多张图片；同一话可混用 PNG、JPG/JPEG 和 WebP。
+一部漫画的目录中可以混放章节文件夹和 CBZ/ZIP、CB7/7Z、CBR/RAR、CBT/TAR 压缩包。使用文件夹保存一话时，将图片直接放在该文件夹内。 一话可以只有一张长图，也可以有多张图片；同一话可混用 PNG、JPG/JPEG 和 WebP。
 
 ```text
 漫画名/
@@ -36,7 +36,7 @@ Webtoon Viewer 是 macOS 和 Windows 上的本地条漫阅读器。打开漫画�
 
 截图中的[选美大会漫画页](./assets/examples/pageant/chapter-01/1.webp)由 ImageGen 生成。下载仓库后，点击 **打开文件夹** 并选择 [assets/examples/pageant](./assets/examples/pageant)，即可在阅读器中打开这一话。
 
-也可直接拖入或打开一个 CBZ/ZIP 文件。一个包算一话，作品目录可混放 `第1话/`、`第2话.cbz` 和 `第10话.zip`。包内可有子目录，PNG、JPEG、WebP 图片按相对路径逐层自然排序。续读会记住包内完整页路径和图内位置。支持未加密、以 Store 或 Deflate 方式保存的图片条目。
+也可直接拖入或打开一个 CBZ/ZIP、CB7/7Z、CBR/RAR、CBT/TAR 文件。一个包算一话，作品目录可混放 `第1话/`、`第2话.cbz` 和 `第10话.zip`。包内可有子目录，PNG、JPEG、WebP 图片按相对路径逐层自然排序。续读会记住包内完整页路径和图内位置。ZIP 支持 Store 和 Deflate。请使用未加密的单卷压缩包。读取 7Z、RAR 和 TAR 时，阅读器会将本话图片临时缓存到磁盘，切换或关闭章节时释放。单张图片文件最大 256 MiB，整包解压后最多 8 GiB。
 
 只有一话时，导航栏按文件名列出图片。选择图片即可跳到图首，保持当前缩放比例，仍可连续滚动阅读。多话漫画的导航栏照常列出章节。
 
@@ -75,7 +75,7 @@ cargo run --locked -- assets/bitpath.png      # 查看项目自带的单图
 cargo run --locked -- --inspect assets/bitpath.png
 ```
 
-`--inspect` 用于检查单图、病理切片、DICOM 文件或 DICOM 检查目录。漫画目录和 CBZ/ZIP 压缩包请用桌面阅读器打开。开发环境读取依赖 OpenSlide 的厂商切片需要 OpenSlide 4。macOS 可用 `brew install openslide`，Windows 将 x64 运行库放在可执行文件旁。打包脚本会将该运行库放入安装包。
+`--inspect` 用于检查单图、病理切片、DICOM 文件或 DICOM 检查目录。漫画目录和 CBZ/ZIP、CB7/7Z、CBR/RAR、CBT/TAR 压缩包请用桌面阅读器打开。开发环境读取依赖 OpenSlide 的厂商切片需要 OpenSlide 4。macOS 可用 `brew install openslide`，Windows 将 x64 运行库放在可执行文件旁。打包脚本会将该运行库放入安装包。
 
 ```sh
 cargo fmt --check

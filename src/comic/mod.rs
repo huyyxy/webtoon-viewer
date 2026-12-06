@@ -1,3 +1,4 @@
+mod packed;
 mod session;
 mod view;
 pub use session::{Bookmark, Session};
@@ -65,10 +66,20 @@ fn supported(path: &Path) -> bool {
         })
 }
 
+pub const ARCHIVES: &[&str] = &["cbz", "zip", "cb7", "7z", "cbr", "rar", "cbt", "tar"];
+fn page_name(name: &str) -> bool {
+    supported(Path::new(name))
+        && !name.split('/').any(|part| {
+            part.is_empty()
+                || part.starts_with('.')
+                || part == "__MACOSX"
+                || part.contains([':', '\\', '\0'])
+        })
+}
 pub fn is_archive(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("zip") || ext.eq_ignore_ascii_case("cbz"))
+        .is_some_and(|ext| ARCHIVES.iter().any(|e| ext.eq_ignore_ascii_case(e)))
 }
 
 pub struct Book {
@@ -160,31 +171,32 @@ fn zip_error(error: zip::result::ZipError) -> Text {
 
 impl Decoder {
     fn decoder(&mut self, path: &Path) -> Result<impl ImageDecoder + use<>> {
-        let input: Box<dyn PageInput + Send + Sync> =
-            if let Some((chapter, archive)) = &mut self.archive {
-                let name = path
-                    .strip_prefix(chapter)?
-                    .components()
-                    .map(|part| part.as_os_str().to_string_lossy())
-                    .collect::<Vec<_>>()
-                    .join("/");
-                let member = archive.by_name(&name).map_err(zip_error)?;
-                const TOO_LARGE: Text = Text::Localized(
-                    "CBZ/ZIP 文件中的单页超过 256 MiB。",
-                    "The page in the CBZ/ZIP file exceeds 256 MiB",
-                );
-                const LIMIT: u64 = 256 * 1024 * 1024;
-                ensure!(member.size() <= LIMIT, TOO_LARGE);
-                let mut bytes = Vec::new();
-                member
-                    .take(LIMIT + 1)
-                    .read_to_end(&mut bytes)
-                    .map_err(|e| zip_error(e.into()))?;
-                ensure!(bytes.len() as u64 <= LIMIT, TOO_LARGE);
-                Box::new(Cursor::new(bytes))
-            } else {
-                Box::new(BufReader::new(fs::File::open(path)?))
-            };
+        let input: Box<dyn PageInput + Send + Sync> = if let Some(cache) = &mut self.packed {
+            Box::new(Cursor::new(cache.read(path)?))
+        } else if let Some((chapter, archive)) = &mut self.archive {
+            let name = path
+                .strip_prefix(chapter)?
+                .components()
+                .map(|part| part.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/");
+            let member = archive.by_name(&name).map_err(zip_error)?;
+            const TOO_LARGE: Text = Text::Localized(
+                "CBZ/ZIP 文件中的单页超过 256 MiB。",
+                "The page in the CBZ/ZIP file exceeds 256 MiB",
+            );
+            const LIMIT: u64 = 256 * 1024 * 1024;
+            ensure!(member.size() <= LIMIT, TOO_LARGE);
+            let mut bytes = Vec::new();
+            member
+                .take(LIMIT + 1)
+                .read_to_end(&mut bytes)
+                .map_err(|e| zip_error(e.into()))?;
+            ensure!(bytes.len() as u64 <= LIMIT, TOO_LARGE);
+            Box::new(Cursor::new(bytes))
+        } else {
+            Box::new(BufReader::new(fs::File::open(path)?))
+        };
         let reader = ImageReader::new(input).with_guessed_format()?;
         ensure!(
             matches!(
@@ -202,31 +214,44 @@ impl Decoder {
         let mut files = Vec::new();
         self.cached = None;
         self.archive = None;
+        self.packed = None;
         if dir.is_file() && is_archive(dir) {
-            let archive = zip::ZipArchive::new(fs::File::open(dir)?)
-                .map_err(zip_error)
-                .with_context(|| {
+            if ["zip", "cbz"]
+                .iter()
+                .any(|e| dir.extension().unwrap().eq_ignore_ascii_case(*e))
+            {
+                let archive = zip::ZipArchive::new(fs::File::open(dir)?)
+                    .map_err(zip_error)
+                    .with_context(|| {
+                        Text::template(
+                            "无法访问 {0}",
+                            "Couldn’t access {0}",
+                            &[dir.display().to_string()],
+                        )
+                    })?;
+                for name in archive.file_names() {
+                    if cancelled() {
+                        return Ok(Vec::new());
+                    }
+                    if page_name(name) {
+                        files.push(dir.join(name));
+                    }
+                }
+                self.archive = Some((dir.to_owned(), archive));
+            } else {
+                let result = packed::Packed::open(dir, &cancelled);
+                if cancelled() {
+                    return Ok(Vec::new());
+                }
+                let cache = result.with_context(|| {
                     Text::template(
                         "无法访问 {0}",
                         "Couldn’t access {0}",
                         &[dir.display().to_string()],
                     )
                 })?;
-            for name in archive.file_names() {
-                if cancelled() {
-                    return Ok(Vec::new());
-                }
-                if name.split('/').any(|part| {
-                    part.is_empty()
-                        || part.starts_with('.')
-                        || part == "__MACOSX"
-                        || part.contains([':', '\\'])
-                }) {
-                    continue;
-                }
-                if supported(Path::new(name)) {
-                    files.push(dir.join(name));
-                }
+                files.extend(cache.pages.keys().cloned());
+                self.packed = Some(cache);
             }
             files.sort_by(|a, b| {
                 a.components()
@@ -237,7 +262,6 @@ impl Decoder {
                     .unwrap_or_else(|| a.components().count().cmp(&b.components().count()))
                     .then_with(|| a.cmp(b))
             });
-            self.archive = Some((dir.to_owned(), archive));
         } else {
             for entry in fs::read_dir(dir)? {
                 let e = entry?;
@@ -285,6 +309,7 @@ impl Decoder {
 // At most one full source page stays decoded. Only visible bands enter GPU memory.
 #[derive(Default)]
 pub struct Decoder {
+    packed: Option<packed::Packed>,
     archive: Option<(PathBuf, zip::ZipArchive<fs::File>)>,
     cached: Option<(PathBuf, DynamicImage)>,
 }
