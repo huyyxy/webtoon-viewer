@@ -64,7 +64,7 @@ impl Reader {
         self.pending = None;
         self.width = 0.;
         self.anchor = (0, 0.);
-        Plan::Chapter(self.book.chapters[index].clone())
+        Plan::Chapter(self.book.chapters[index].clone(), None)
     }
     pub fn install(&mut self, pages: Vec<Page>) {
         self.starts = vec![0.];

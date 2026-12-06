@@ -6,7 +6,7 @@ Webtoon Viewer is an offline vertical comic reader for macOS and Windows. Drop a
 
 ## Supported comic formats
 
-**v0.4.0 adds 7Z, CB7, RAR, CBR, TAR and CBT** alongside ZIP and CBZ. All eight extensions work without an external extractor. Open one archive as a chapter or mix archives and chapter folders in a single book.
+**v0.4.1 adds password support for ZIP, CBZ, 7Z, CB7, RAR and CBR.** The reader also opens plain TAR and CBT files. All eight extensions work without an external extractor. Open one archive as a chapter or mix archives and chapter folders in a single book.
 
 | Archive family | Standard extension | Comic extension | How it opens |
 | --- | --- | --- | --- |
@@ -15,7 +15,7 @@ Webtoon Viewer is an offline vertical comic reader for macOS and Windows. Drop a
 | RAR | `.rar` | `.cbr` | Reads a single volume and caches its images on disk |
 | TAR | `.tar` | `.cbt` | Reads plain TAR without an outer compression layer such as `.tar.gz` |
 
-Use unencrypted, single-volume archives. Images can be nested in subfolders. Each image file is limited to 256 MiB after extraction. For 7-Zip, RAR and TAR, including their comic extensions, the total uncompressed size is limited to 8 GiB. The temporary disk cache is released when you switch or close chapters. See [format coverage](docs/compatibility.md) for details.
+Use single-volume archives. Encrypted ZIP/CBZ (ZipCrypto or AES), 7z/CB7 and RAR/CBR files prompt for a password per chapter. Passwords are not saved. Images can be nested in subfolders. Each image file is limited to 256 MiB after extraction. For 7-Zip, RAR and TAR, including their comic extensions, the total uncompressed size is limited to 8 GiB. The temporary disk cache is released when you switch or close chapters. See [format coverage](docs/compatibility.md) for details.
 
 ## Interface languages
 

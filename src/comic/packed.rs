@@ -22,7 +22,11 @@ impl Packed {
         Ok(bytes)
     }
 
-    pub fn open(path: &Path, cancel: &impl Fn() -> bool) -> anyhow::Result<Self> {
+    pub fn open(
+        path: &Path,
+        password: Option<&str>,
+        cancel: &impl Fn() -> bool,
+    ) -> anyhow::Result<Self> {
         let mut cache = Self {
             file: tempfile::tempfile()?,
             pages: BTreeMap::new(),
@@ -70,34 +74,83 @@ impl Packed {
         let file = File::open(path)?;
         match path.extension().unwrap().to_ascii_lowercase().to_str() {
             Some("rar" | "cbr") => {
-                let mut rar = rar_reader::Archive::new(file)?;
-                for i in 0..rar.entries().len() {
-                    let entry = &rar.entries()[i];
-                    reserve(entry.size)?;
-                    if entry.is_file() {
-                        add(&entry.name.clone(), entry.size, &mut |out| {
-                            rar.extract(i, out).map(|_| ()).map_err(io::Error::other)
-                        })?;
+                let map_error = |e: rars::Error| match e.kind() {
+                    rars::ErrorKind::PasswordRequired | rars::ErrorKind::BadPassword => {
+                        anyhow::Error::new(super::PasswordNeeded(password.is_some()))
                     }
+                    _ => e.into(),
+                };
+                let mut options = rars::ArchiveReadOptions::default()
+                    .with_max_member_output_bytes(256 << 20)
+                    .with_max_total_output_bytes(8 << 30)
+                    .with_max_reader_workspace_bytes(512 << 20);
+                options.password = password.map(str::as_bytes);
+                let rar = rars::ArchiveReader::read_reader_with_options(file, options)
+                    .map_err(map_error)?;
+                let mut selected = BTreeMap::new();
+                for (index, member) in rar.members().enumerate() {
+                    let meta = member.meta;
+                    reserve(meta.unpacked_size)?;
+                    let name = String::from_utf8_lossy(&meta.name).replace('\\', "/");
+                    if meta.is_directory
+                        || meta.is_redirection
+                        || !page_name(name.trim_start_matches("./"))
+                    {
+                        continue;
+                    }
+                    if meta.is_encrypted && password.is_none() {
+                        return Err(super::PasswordNeeded(false).into());
+                    }
+                    selected.insert(index, (name, meta.unpacked_size));
+                }
+                // A single decoder pass preserves the history of solid RAR archives.
+                let indices = selected.keys().copied().collect::<Vec<_>>();
+                for item in rar
+                    .read_members_iter(&indices, options)
+                    .map_err(map_error)?
+                {
+                    let (index, bytes) = item.map_err(map_error)?;
+                    let (name, size) = &selected[&index];
+                    add(name, *size, &mut |out| out.write_all(&bytes))?;
                 }
             }
             Some("7z" | "cb7") => {
-                let mut seven =
-                    sevenz_rust2::ArchiveReader::new(file, sevenz_rust2::Password::empty())?;
+                let map_error = |e: sevenz_rust2::Error| match e {
+                    sevenz_rust2::Error::PasswordRequired
+                    | sevenz_rust2::Error::MaybeBadPassword(_) => {
+                        anyhow::Error::new(super::PasswordNeeded(password.is_some()))
+                    }
+                    _ => e.into(),
+                };
+                let mut seven = sevenz_rust2::ArchiveReader::new(
+                    file,
+                    password
+                        .map(sevenz_rust2::Password::from)
+                        .unwrap_or_default(),
+                )
+                .map_err(map_error)?;
+                if password.is_none()
+                    && (0..seven.archive().files.len())
+                        .any(|i| seven.archive().is_file_encrypted(i))
+                {
+                    return Err(super::PasswordNeeded(false).into());
+                }
                 for entry in &seven.archive().files {
                     reserve(entry.size())?;
                 }
-                seven.for_each_entries(|entry, input| {
-                    if cancel() {
-                        return Err(io::Error::other("Cancelled").into());
-                    }
-                    if !entry.is_directory() {
-                        add(entry.name(), entry.size(), &mut |out| {
-                            io::copy(input, out).map(|_| ())
-                        })?;
-                    }
-                    Ok(true)
-                })?;
+                seven
+                    .for_each_entries(|entry, input| {
+                        if cancel() {
+                            return Err(io::Error::other("Cancelled").into());
+                        }
+                        if !entry.is_directory() {
+                            add(entry.name(), entry.size(), &mut |out| {
+                                io::copy(input, out).map(|_| ())
+                            })?;
+                        }
+                        Ok(true)
+                    })
+                    .map_err(map_error)?;
             }
             _ => {
                 for entry in tar::Archive::new(file).entries()? {

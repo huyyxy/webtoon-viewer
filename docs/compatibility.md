@@ -2,13 +2,13 @@
 
 ## Comic folders and archives
 
-Version 0.4.0 reads these eight extensions directly, without external extraction tools. Each archive opens as one chapter. Use unencrypted, single-volume archives.
+Version 0.4.1 reads these eight extensions directly, without external extraction tools. Each archive opens as one chapter. Use single-volume archives. Encrypted ZIP/CBZ (ZipCrypto or AES), 7z/CB7 and RAR/CBR files prompt for a password per chapter. Passwords are not saved.
 
 | Archive | Standard | Comic | Notes |
 | --- | --- | --- | --- |
 | ZIP | `.zip` | `.cbz` | Store and Deflate only. Pages are read by name. |
-| 7-Zip | `.7z` | `.cb7` | A sequential pass caches pages for random access, including in solid archives. |
-| RAR | `.rar` | `.cbr` | The reader opens one volume and caches its images. |
+| 7-Zip | `.7z` | `.cb7` | Encrypted headers are supported. A sequential pass caches decrypted pages for random access, including in solid archives. |
+| RAR | `.rar` | `.cbr` | Encrypted filenames and image data are supported. The decoder workspace is limited to 512 MiB. |
 | TAR | `.tar` | `.cbt` | Plain TAR only. Outer compression such as `.tar.gz` is unsupported. |
 
 The desktop **Open Folder** action, folder drops and startup directory arguments use the same routing. A readable DICOM study takes precedence, including an extensionless image in a nested folder. Otherwise the reader looks for chapter folders and supported archives directly inside the selected directory. If neither is found, it treats loose page images in that directory as one chapter. The terminal `--inspect` command scans directories for DICOM.

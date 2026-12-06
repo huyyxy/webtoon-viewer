@@ -29,7 +29,7 @@ impl Selection {
 }
 
 pub enum Plan {
-    Chapter(PathBuf),
+    Chapter(PathBuf, Option<String>),
     Band(comic::Band, PathBuf, [u32; 2]),
     Tiles(Vec<wsi::Tile>),
     Frame {
@@ -275,9 +275,9 @@ fn run(inbox: &Inbox, tx: &mpsc::SyncSender<(Ticket, Event)>, ctx: &egui::Contex
             continue;
         }
         match (doc.as_mut(), plan) {
-            (_, Some(Plan::Chapter(path))) => {
+            (_, Some(Plan::Chapter(path, password))) => {
                 decoder = comic::Decoder::default();
-                match decoder.pages(&path, || cancelled(true)) {
+                match decoder.open_pages(&path, password, || cancelled(true)) {
                     Ok(pages) => send(Event::Pages(pages), true),
                     Err(e) => send(Event::Failure(e), true),
                 }
@@ -583,7 +583,7 @@ mod worker_tests {
         let Event::Comic(book) = receive(ticket)? else {
             panic!("expected book");
         };
-        let ticket = worker.plan(Plan::Chapter(book.chapters[0].clone()));
+        let ticket = worker.plan(Plan::Chapter(book.chapters[0].clone(), None));
         let Event::Pages(pages) = receive(ticket)? else {
             panic!("expected chapter");
         };

@@ -46,7 +46,13 @@ enum Content {
     Exam(Box<ExamView>),
 }
 
+#[derive(Default)]
+struct Unlock {
+    input: String,
+    retry: bool,
+}
 pub struct Viewer {
+    unlock: Option<Unlock>,
     worker: Worker,
     session: comic::Session,
     session_path: Option<PathBuf>,
@@ -101,6 +107,7 @@ impl Viewer {
             path: None,
             error: None,
             loading: false,
+            unlock: None,
             info: true,
             theme,
             picker: None,
@@ -152,6 +159,7 @@ impl Viewer {
     }
 
     fn open_source(&mut self, path: Option<PathBuf>, mode: FolderMode) {
+        self.unlock = None;
         self.error = None;
         self.flush_session();
         self.comic_open = mode == FolderMode::Comic;
@@ -346,6 +354,14 @@ impl Viewer {
                     }
                 }
                 Event::Failure(error) if ticket == self.ticket => {
+                    if let Some(need) = error.downcast_ref::<comic::PasswordNeeded>() {
+                        self.loading = false;
+                        self.unlock = Some(Unlock {
+                            retry: need.0,
+                            ..Default::default()
+                        });
+                        continue;
+                    }
                     let error = if error.is::<Text>() {
                         error
                     } else {
@@ -1367,6 +1383,56 @@ impl eframe::App for Viewer {
             && let Some(path) = path
         {
             self.set_source(Some(path));
+        }
+        if let (Some(dialog), Content::Comic(reader)) = (&mut self.unlock, &self.content) {
+            let lang = self.language;
+            let path = &reader.book.chapters[reader.chapter];
+            let modal = egui::Modal::new("archive_password".into()).show(ctx, |ui| {
+                ui.set_width(320.);
+                ui.heading(lang.text("输入压缩包密码", "Enter archive password"));
+                ui.label(path.file_name().unwrap_or_default().to_string_lossy());
+                if dialog.retry {
+                    ui.colored_label(
+                        ui.visuals().error_fg_color,
+                        lang.text(
+                            "密码错误或文件损坏，请重试。",
+                            "Wrong password or damaged archive. Try again.",
+                        ),
+                    );
+                }
+                let field = ui.add(
+                    egui::TextEdit::singleline(&mut dialog.input)
+                        .password(true)
+                        .desired_width(f32::INFINITY),
+                );
+                if field.gained_focus() || !ui.memory(|m| m.focused().is_some()) {
+                    field.request_focus();
+                }
+                ui.horizontal(|ui| {
+                    let cancel = ui.button(lang.text("取消", "Cancel")).clicked();
+                    let submit = ui
+                        .add_enabled(
+                            !dialog.input.is_empty(),
+                            egui::Button::new(lang.text("打开", "Open")),
+                        )
+                        .clicked()
+                        || (!dialog.input.is_empty() && ui.input(|i| i.key_pressed(Key::Enter)));
+                    (cancel, submit)
+                })
+                .inner
+            });
+            if modal.should_close() || modal.inner.0 {
+                self.unlock = None;
+                self.open_source(None, FolderMode::Auto);
+            } else if modal.inner.1 {
+                self.ticket = self.worker.plan(Plan::Chapter(
+                    path.clone(),
+                    Some(std::mem::take(&mut dialog.input)),
+                ));
+                self.loading = true;
+                self.unlock = None;
+            }
+            return;
         }
         if self.picker.is_none() && !ctx.egui_wants_keyboard_input() {
             let (open, folder, fit, next, previous) = ctx.input(|i| {

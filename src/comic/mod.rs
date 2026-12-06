@@ -169,6 +169,15 @@ fn zip_error(error: zip::result::ZipError) -> Text {
     }
 }
 
+#[derive(Debug)]
+pub struct PasswordNeeded(pub bool);
+impl std::fmt::Display for PasswordNeeded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Archive password required")
+    }
+}
+impl std::error::Error for PasswordNeeded {}
+
 impl Decoder {
     fn decoder(&mut self, path: &Path) -> Result<impl ImageDecoder + use<>> {
         let input: Box<dyn PageInput + Send + Sync> = if let Some(cache) = &mut self.packed {
@@ -180,7 +189,19 @@ impl Decoder {
                 .map(|part| part.as_os_str().to_string_lossy())
                 .collect::<Vec<_>>()
                 .join("/");
-            let member = archive.by_name(&name).map_err(zip_error)?;
+            let member = match self.password.as_deref() {
+                Some(p) => archive.by_name_decrypt(&name, p.as_bytes()),
+                None => archive.by_name(&name),
+            }
+            .map_err(|e| match e {
+                zip::result::ZipError::UnsupportedArchive(
+                    zip::result::ZipError::PASSWORD_REQUIRED,
+                )
+                | zip::result::ZipError::InvalidPassword => {
+                    anyhow::Error::new(PasswordNeeded(self.password.is_some()))
+                }
+                _ => anyhow::Error::new(zip_error(e)),
+            })?;
             const TOO_LARGE: Text = Text::Localized(
                 "CBZ/ZIP 文件中的单页超过 256 MiB。",
                 "The page in the CBZ/ZIP file exceeds 256 MiB",
@@ -208,7 +229,17 @@ impl Decoder {
         Ok(reader.into_decoder()?)
     }
 
+    #[cfg(test)]
     pub fn pages(&mut self, dir: &Path, cancelled: impl Fn() -> bool) -> Result<Vec<Page>> {
+        self.open_pages(dir, None, cancelled)
+    }
+    pub fn open_pages(
+        &mut self,
+        dir: &Path,
+        password: Option<String>,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Vec<Page>> {
+        self.password = None;
         let canonical = dir.canonicalize()?;
         let dir = canonical.as_path();
         let mut files = Vec::new();
@@ -237,9 +268,10 @@ impl Decoder {
                         files.push(dir.join(name));
                     }
                 }
+                self.password = password;
                 self.archive = Some((dir.to_owned(), archive));
             } else {
-                let result = packed::Packed::open(dir, &cancelled);
+                let result = packed::Packed::open(dir, password.as_deref(), &cancelled);
                 if cancelled() {
                     return Ok(Vec::new());
                 }
@@ -294,6 +326,7 @@ impl Decoder {
             })();
             let (size, error) = match size {
                 Ok(s) => (s, None),
+                Err(e) if e.is::<PasswordNeeded>() => return Err(e),
                 Err(e) => ([4, 1], Some(Text::image_error(e))),
             };
             pages.push(Page { path, size, error });
@@ -309,6 +342,7 @@ impl Decoder {
 // At most one full source page stays decoded. Only visible bands enter GPU memory.
 #[derive(Default)]
 pub struct Decoder {
+    password: Option<String>,
     packed: Option<packed::Packed>,
     archive: Option<(PathBuf, zip::ZipArchive<fs::File>)>,
     cached: Option<(PathBuf, DynamicImage)>,
@@ -397,7 +431,9 @@ mod tests {
         let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
         let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
         writer.start_file("1.png", options.with_deprecated_encryption(b"test"))?;
-        writer.write_all(b"encrypted page")?;
+        let mut png = Cursor::new(Vec::new());
+        image::RgbaImage::new(2, 3).write_to(&mut png, image::ImageFormat::Png)?;
+        writer.write_all(png.get_ref())?;
         writer.start_file("2.png", options)?;
         writer.write_all(b"page with bad CRC")?;
         writer.start_file("3.png", options)?;
@@ -414,13 +450,16 @@ mod tests {
             .unwrap();
         bytes[pos] ^= 1;
         fs::write(&path, bytes)?;
-        let pages = decoder.pages(&path, || false)?;
+        for password in [None, Some("wrong".to_owned())] {
+            let retry = password.is_some();
+            let err = decoder.open_pages(&path, password, || false).err().unwrap();
+            assert_eq!(err.downcast_ref::<PasswordNeeded>().unwrap().0, retry);
+        }
+        let pages = decoder.open_pages(&path, Some("test".into()), || false)?;
         assert_eq!(pages.len(), 3);
-        let password = zip_error(zip::result::ZipError::UnsupportedArchive(
-            zip::result::ZipError::PASSWORD_REQUIRED,
-        ));
+        assert_eq!(pages[0].size, [2, 3]);
         let unsupported = zip_error(zip::result::ZipError::UnsupportedArchive("method"));
-        for (page, cause) in pages.iter().zip([password, damaged, unsupported]) {
+        for (page, cause) in pages[1..].iter().zip([damaged, unsupported]) {
             for (lang, _) in Language::MENU {
                 let prefix = lang.text("影像文件无法读取", "Couldn’t read the image file");
                 assert_eq!(
@@ -468,5 +507,31 @@ mod tests {
         }
         assert!(pages[4].error.is_some());
         Ok(())
+    }
+}
+
+#[test]
+fn encrypted_samples() {
+    let d = "tests/fixtures/encrypted";
+    for file in [
+        "aes.zip",
+        "headers-on.7z",
+        "headers-off.7z",
+        "rar4.cbr",
+        "rar4.rar",
+        "rar5.cbr",
+        "rar5.rar",
+    ] {
+        let path = Path::new(d).join(file);
+        let mut decoder = Decoder::default();
+        for pass in [None, Some("bad".into())] {
+            let e = decoder.open_pages(&path, pass, || false).err().unwrap();
+            assert!(e.is::<PasswordNeeded>(), "{file} {e:?}");
+        }
+        let pages = decoder
+            .open_pages(&path, Some("secret".into()), || false)
+            .unwrap();
+        assert_eq!(pages[0].size, [1, 1]);
+        decoder.band(&pages[0].path, pages[0].size, 0).unwrap();
     }
 }
