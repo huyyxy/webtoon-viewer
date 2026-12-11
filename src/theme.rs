@@ -40,54 +40,54 @@ pub struct Palette {
 
 pub const NIGHT_PALETTE: Palette = Palette {
     dark: true,
-    canvas_bg: Color32::from_rgb(11, 14, 20),
-    surface_bar: Color32::from_rgb(17, 21, 30),
-    surface_panel: Color32::from_rgb(20, 25, 35),
-    surface_control: Color32::from_rgb(27, 34, 48),
-    surface_popup: Color32::from_rgb(25, 32, 46),
-    border_subtle: Color32::from_rgb(35, 43, 58),
-    border_control: Color32::from_rgb(44, 54, 73),
-    border_hover: Color32::from_rgb(63, 79, 106),
-    text_primary: Color32::from_rgb(230, 237, 245),
-    text_secondary: Color32::from_rgb(152, 166, 186),
-    text_muted: Color32::from_rgb(104, 118, 139),
-    hover_bg: Color32::from_rgb(30, 39, 54),
-    active_bg: Color32::from_rgb(38, 49, 68),
-    accent: Color32::from_rgb(56, 189, 248),
-    accent_text: Color32::from_rgb(125, 211, 252),
-    selected_bg: Color32::from_rgb(20, 46, 66),
-    selected_hover_bg: Color32::from_rgb(26, 57, 81),
-    selected_border: Color32::from_rgb(35, 83, 117),
-    error_text: Color32::from_rgb(252, 165, 165),
-    overlay_bg: Color32::from_rgba_premultiplied(11, 14, 20, 218),
-    overlay_text: Color32::from_rgb(236, 242, 249),
-    overlay_accent: Color32::from_rgb(125, 211, 252),
+    canvas_bg: Color32::from_rgb(22, 22, 22),
+    surface_bar: Color32::from_rgb(34, 34, 34),
+    surface_panel: Color32::from_rgb(34, 34, 34),
+    surface_control: Color32::from_rgb(48, 48, 48),
+    surface_popup: Color32::from_rgb(44, 44, 44),
+    border_subtle: Color32::from_rgb(52, 52, 52),
+    border_control: Color32::from_rgb(72, 72, 72),
+    border_hover: Color32::from_rgb(100, 100, 100),
+    text_primary: Color32::from_rgb(236, 236, 236),
+    text_secondary: Color32::from_rgb(170, 170, 170),
+    text_muted: Color32::from_rgb(122, 122, 122),
+    hover_bg: Color32::from_rgb(54, 54, 54),
+    active_bg: Color32::from_rgb(62, 62, 62),
+    accent: Color32::from_rgb(16, 170, 114),
+    accent_text: Color32::from_rgb(86, 210, 160),
+    selected_bg: Color32::from_rgb(28, 58, 46),
+    selected_hover_bg: Color32::from_rgb(34, 70, 55),
+    selected_border: Color32::from_rgb(44, 112, 86),
+    error_text: Color32::from_rgb(244, 134, 134),
+    overlay_bg: Color32::from_rgba_premultiplied(12, 12, 12, 200),
+    overlay_text: Color32::from_rgb(240, 240, 240),
+    overlay_accent: Color32::from_rgb(110, 222, 178),
 };
 
 pub const DAY_PALETTE: Palette = Palette {
     dark: false,
-    canvas_bg: Color32::from_rgb(234, 239, 245),
-    surface_bar: Color32::from_rgb(248, 250, 252),
+    canvas_bg: Color32::from_rgb(234, 234, 234),
+    surface_bar: Color32::from_rgb(248, 248, 248),
     surface_panel: Color32::from_rgb(255, 255, 255),
-    surface_control: Color32::from_rgb(241, 245, 249),
+    surface_control: Color32::from_rgb(241, 241, 241),
     surface_popup: Color32::from_rgb(255, 255, 255),
-    border_subtle: Color32::from_rgb(226, 232, 240),
-    border_control: Color32::from_rgb(203, 213, 225),
-    border_hover: Color32::from_rgb(148, 163, 184),
-    text_primary: Color32::from_rgb(15, 23, 42),
-    text_secondary: Color32::from_rgb(71, 85, 105),
-    text_muted: Color32::from_rgb(133, 148, 168),
-    hover_bg: Color32::from_rgb(238, 242, 247),
-    active_bg: Color32::from_rgb(226, 232, 240),
-    accent: Color32::from_rgb(2, 132, 199),
-    accent_text: Color32::from_rgb(3, 105, 161),
-    selected_bg: Color32::from_rgb(224, 242, 254),
-    selected_hover_bg: Color32::from_rgb(208, 235, 252),
-    selected_border: Color32::from_rgb(186, 230, 253),
-    error_text: Color32::from_rgb(220, 38, 38),
-    overlay_bg: Color32::from_rgba_premultiplied(15, 23, 42, 200),
-    overlay_text: Color32::from_rgb(248, 250, 252),
-    overlay_accent: Color32::from_rgb(125, 211, 252),
+    border_subtle: Color32::from_rgb(226, 226, 226),
+    border_control: Color32::from_rgb(206, 206, 206),
+    border_hover: Color32::from_rgb(160, 160, 160),
+    text_primary: Color32::from_rgb(28, 28, 28),
+    text_secondary: Color32::from_rgb(88, 88, 88),
+    text_muted: Color32::from_rgb(140, 140, 140),
+    hover_bg: Color32::from_rgb(242, 242, 242),
+    active_bg: Color32::from_rgb(230, 230, 230),
+    accent: Color32::from_rgb(0, 150, 100),
+    accent_text: Color32::from_rgb(0, 112, 74),
+    selected_bg: Color32::from_rgb(228, 245, 237),
+    selected_hover_bg: Color32::from_rgb(216, 239, 228),
+    selected_border: Color32::from_rgb(128, 204, 172),
+    error_text: Color32::from_rgb(208, 52, 52),
+    overlay_bg: Color32::from_rgba_premultiplied(16, 16, 16, 190),
+    overlay_text: Color32::from_rgb(248, 248, 248),
+    overlay_accent: Color32::from_rgb(110, 222, 178),
 };
 
 pub fn install_fonts(ctx: &Context, language: Language) {
@@ -385,6 +385,8 @@ pub fn toolbar_button(
         let desired = vec2((galley.size().x + 20.0).max(min_width), 28.0);
         let (rect, response) = ui.allocate_exact_size(desired, Sense::click());
 
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
         if ui.is_rect_visible(rect) {
             let hovered = enabled && response.hovered();
             let active = enabled && response.is_pointer_button_down_on();
@@ -429,24 +431,92 @@ pub fn toolbar_button(
     })
 }
 
+pub fn single_line(ui: &Ui, label: &str, width: f32, color: Color32) -> Arc<egui::Galley> {
+    let mut job =
+        egui::text::LayoutJob::simple_singleline(label.into(), FontId::proportional(13.), color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width);
+    ui.painter().layout_job(job)
+}
+
+pub fn dropdown_button(ui: &mut Ui, p: Palette, label: &str, fixed_width: Option<f32>) -> Response {
+    let galley = single_line(
+        ui,
+        label,
+        fixed_width.map_or(f32::INFINITY, |w| w - 32.),
+        p.text_primary,
+    );
+    let width = fixed_width.unwrap_or(galley.size().x + 32.);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 27.), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, label));
+    let fill = if response.hovered() || response.has_focus() {
+        p.hover_bg
+    } else {
+        p.surface_control
+    };
+    ui.painter().rect(
+        rect,
+        6.,
+        fill,
+        Stroke::new(1., p.border_subtle),
+        StrokeKind::Inside,
+    );
+    ui.painter().galley(
+        pos2(rect.left() + 9., optical_text_y(rect, &galley)),
+        galley,
+        p.text_primary,
+    );
+    let c = pos2(rect.right() - 11., rect.center().y);
+    ui.painter().add(egui::Shape::line(
+        vec![c + vec2(-3.5, -1.5), c + vec2(0., 2.), c + vec2(3.5, -1.5)],
+        Stroke::new(1.4, p.text_secondary),
+    ));
+    response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
 #[derive(Clone, Copy)]
-enum ToolbarIcon {
+pub enum ToolbarIcon {
+    Panel,
+    Book,
+    Fit,
+    Previous,
+    Next,
     Globe,
     Palette,
 }
 
-fn icon_button(ui: &mut Ui, icon: ToolbarIcon, label: &str, p: Palette) -> Response {
+pub fn icon_button(
+    ui: &mut Ui,
+    icon: ToolbarIcon,
+    label: &str,
+    p: Palette,
+    selected: bool,
+) -> Response {
     let response = ui.add(
         egui::Button::new("")
             .min_size(vec2(30.0, 28.0))
-            .fill(p.surface_control)
-            .stroke(Stroke::new(1.0_f32, p.border_subtle))
+            .fill(if selected {
+                p.selected_bg
+            } else {
+                p.surface_control
+            })
+            .stroke(Stroke::new(
+                1.0_f32,
+                if selected {
+                    p.selected_border
+                } else {
+                    p.border_subtle
+                },
+            ))
             .corner_radius(6),
     );
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label)
+    });
     let c = response.rect.center();
     let painter = ui.painter();
-    let color = if response.hovered() || response.has_focus() {
+    let color = if !ui.is_enabled() {
+        p.text_muted
+    } else if selected || response.hovered() || response.has_focus() {
         p.accent_text
     } else {
         p.text_primary
@@ -457,7 +527,7 @@ fn icon_button(ui: &mut Ui, icon: ToolbarIcon, label: &str, p: Palette) -> Respo
         .on_hover_text(label)
 }
 
-fn draw_icon(
+pub fn draw_icon(
     painter: &egui::Painter,
     icon: ToolbarIcon,
     c: egui::Pos2,
@@ -466,6 +536,62 @@ fn draw_icon(
 ) {
     let stroke = Stroke::new(1.4 * scale, color);
     match icon {
+        ToolbarIcon::Book => {
+            let pt = |x, y| c + vec2(x, y) * scale;
+            for side in [-1., 1.] {
+                painter.add(egui::Shape::line(
+                    vec![
+                        pt(0., 5.5),
+                        pt(side * 3., 4.),
+                        pt(side * 7., 4.),
+                        pt(side * 7., -5.),
+                        pt(side * 3., -5.),
+                        pt(0., -3.5),
+                        pt(0., 5.5),
+                    ],
+                    stroke,
+                ));
+            }
+        }
+        ToolbarIcon::Panel => {
+            painter.rect_stroke(
+                Rect::from_center_size(c, vec2(15., 12.) * scale),
+                2.,
+                stroke,
+                StrokeKind::Middle,
+            );
+            painter.line_segment(
+                [c + vec2(2., -6.) * scale, c + vec2(2., 6.) * scale],
+                stroke,
+            );
+        }
+        ToolbarIcon::Fit => {
+            for (x, y) in [(-1., -1.), (1., -1.), (-1., 1.), (1., 1.)] {
+                painter.add(egui::Shape::line(
+                    vec![
+                        c + vec2(x * 3., y * 5.) * scale,
+                        c + vec2(x * 7., y * 5.) * scale,
+                        c + vec2(x * 7., y) * scale,
+                    ],
+                    stroke,
+                ));
+            }
+        }
+        ToolbarIcon::Previous | ToolbarIcon::Next => {
+            let sign = if matches!(icon, ToolbarIcon::Next) {
+                1.
+            } else {
+                -1.
+            };
+            painter.add(egui::Shape::line(
+                vec![
+                    c + vec2(-2. * sign, -4.) * scale,
+                    c + vec2(2. * sign, 0.) * scale,
+                    c + vec2(-2. * sign, 4.) * scale,
+                ],
+                stroke,
+            ));
+        }
         ToolbarIcon::Globe => {
             painter.circle_stroke(c, 7.0 * scale, stroke);
             painter.add(egui::epaint::EllipseShape::stroke(
@@ -494,6 +620,7 @@ pub fn toolbar_preferences(ui: &mut Ui, language: &mut Language, p: Palette) -> 
         ToolbarIcon::Palette,
         language.ui_text("外观主题", "Appearance themes"),
         p,
+        false,
     )
     .clicked();
     let globe = icon_button(
@@ -501,6 +628,7 @@ pub fn toolbar_preferences(ui: &mut Ui, language: &mut Language, p: Palette) -> 
         ToolbarIcon::Globe,
         language.ui_text("语言 / Language", "Language / 语言"),
         p,
+        false,
     );
     egui::Popup::menu(&globe).show(|ui| {
         ui.horizontal_top(|ui| {

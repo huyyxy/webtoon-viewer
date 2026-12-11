@@ -87,13 +87,13 @@ impl ThemeMode {
                 Basic,
                 "日间",
                 "Daylight",
-                [0xeaeff5, 0xf8fafc, 0x0284c7, 0xffffff],
+                [0xeaeaea, 0xf8f8f8, 0x009664, 0xffffff],
             ),
             Self::Night => (
                 Basic,
                 "夜间",
                 "Night",
-                [0x0b0e14, 0x11151e, 0x38bdf8, 0x1b2230],
+                [0x161616, 0x222222, 0x10aa72, 0x303030],
             ),
             Self::Persimmon => (
                 Dopamine,

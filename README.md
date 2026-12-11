@@ -55,7 +55,7 @@ The [sample comic page](./assets/examples/pageant/chapter-01/1.webp) was created
 
 Pages inside archives are sorted naturally by each part of their path. Bookmarks retain the full path inside the archive and your position within the page.
 
-When there is only one chapter, the navigation menu lists image filenames. Select a file to jump to it without changing zoom or interrupting continuous reading. With multiple chapters, the menu lists chapters.
+The bottom bar shows your reading position on the left and zoom controls on the right. When there is only one chapter, the navigation menu lists image filenames. Select a file to jump to it without changing zoom or interrupting continuous reading. With multiple chapters, the menu lists chapters.
 
 ## Reading controls and bookmarks
 
@@ -63,13 +63,13 @@ Open the palette icon in the upper-right toolbar to choose from 14 appearance th
 
 | Action | In the comic reader |
 | --- | --- |
-| Notched mouse wheel | Zoom around the pointer. Hold Option on macOS or Alt on Windows to scroll through the chapter. |
-| Trackpad or precision wheel | Swipe with two fingers or use smooth scrolling to read. Pinch to zoom, or hold Command on macOS or Ctrl on Windows while scrolling a precision wheel. |
+| Notched mouse wheel | Scroll up or down to read. Hold Shift while scrolling to zoom around the pointer. |
+| Trackpad or precision wheel | Swipe with two fingers or use smooth scrolling to read. Pinch to zoom, or hold Shift while scrolling a precision wheel. |
 | Fit to Window / F | Fit the strip to the reading area's width. |
-| Actual Size / − / + | Use the native width of the page at the top of the viewport as 100%, or zoom the entire chapter in steps. Scrollbars give access to areas outside the viewport. |
-| Info | Show the current page's filename, position in the chapter and source dimensions. |
+| 1:1 (Actual Size) / − / + | Use the native width of the page at the top of the viewport as 100%, or zoom the entire chapter in steps. Scrollbars give access to areas outside the viewport. |
+| Upper-right info panel / I | Show the current page's filename, position in the chapter and source dimensions. |
 
-**Quit or close the window** to resume on the next launch without arguments. The bookmark identifies the chapter, filename and relative position within that page. **Close** in the toolbar disables automatic reopening. Opening the same folder manually still restores its bookmark. Progress is stored in the local application data directory, so read-only comic folders work too.
+**Quit or close the window** to resume on the next launch without arguments. The bookmark identifies the chapter, filename and relative position within that page. **Open → Close** returns to the start screen and disables automatic reopening. Under **Continue reading**, select one of your three most recently read comics to return to its bookmark. Progress is stored in the local application data directory, so read-only comic folders work too.
 
 ## Image and pathology viewing
 

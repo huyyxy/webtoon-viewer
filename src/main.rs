@@ -56,7 +56,10 @@ fn main() -> anyhow::Result<()> {
             .with_inner_size([1260.0, 820.0])
             .with_min_inner_size([720.0, 500.0])
             .with_drag_and_drop(true)
-            .with_icon(icon),
+            .with_icon(icon)
+            .with_fullsize_content_view(cfg!(target_os = "macos"))
+            .with_title_shown(!cfg!(target_os = "macos"))
+            .with_titlebar_shown(!cfg!(target_os = "macos")),
         wgpu_options: egui_wgpu::WgpuConfiguration {
             wgpu_setup: setup.into(),
             ..Default::default()

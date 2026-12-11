@@ -3,6 +3,7 @@ use crate::{
     i18n::Language,
     render,
     source::{Plan, Ticket, Worker},
+    theme::{self, Palette, ToolbarIcon},
 };
 use eframe::egui::{self, Align2, Color32, FontId, Rect, TextureHandle, vec2};
 use std::collections::{HashMap, HashSet};
@@ -142,7 +143,7 @@ impl Reader {
         }
     }
     // Image jumps stay in this reader. Only chapter changes need the worker.
-    pub fn controls(&mut self, ui: &mut egui::Ui, lang: Language) -> Option<usize> {
+    pub fn controls(&mut self, ui: &mut egui::Ui, lang: Language, p: Palette) -> Option<usize> {
         let images = !self.image_labels.is_empty();
         let (current, count, prev, next) = if images {
             (
@@ -170,23 +171,45 @@ impl Reader {
             }
         };
         let mut target = None;
+        ui.colored_label(p.text_secondary, format!("{} / {}", current + 1, count));
         if ui
-            .add_enabled(current > 0, egui::Button::new(prev))
+            .add_enabled_ui(current > 0, |ui| {
+                theme::icon_button(ui, ToolbarIcon::Previous, prev, p, false)
+            })
+            .inner
             .clicked()
         {
             target = current.checked_sub(1);
         }
-        egui::ComboBox::from_id_salt(("comic navigation", images))
-            .selected_text(label(current))
-            .show_ui(ui, |ui| {
-                for i in 0..count {
-                    if ui.selectable_label(i == current, label(i)).clicked() {
-                        target = Some(i);
+        let width = (ui.available_width() - 52.).clamp(50., 192.);
+        let selected = label(current);
+        let menu =
+            theme::dropdown_button(ui, p, &selected, Some(width)).on_hover_text(selected.as_ref());
+        egui::Popup::menu(&menu).width(280.).show(|ui| {
+            ui.set_width(264.);
+            egui::ScrollArea::vertical()
+                .max_height(240.)
+                .show_rows(ui, 26., count, |ui, rows| {
+                    for i in rows {
+                        let name = label(i);
+                        let button =
+                            egui::Button::selectable(i == current, name.as_ref()).truncate();
+                        if ui
+                            .add_sized([ui.available_width(), 26.], button)
+                            .on_hover_text(name.as_ref())
+                            .clicked()
+                        {
+                            target = Some(i);
+                            ui.close();
+                        }
                     }
-                }
-            });
+                });
+        });
         if ui
-            .add_enabled(current + 1 < count, egui::Button::new(next))
+            .add_enabled_ui(current + 1 < count, |ui| {
+                theme::icon_button(ui, ToolbarIcon::Next, next, p, false)
+            })
+            .inner
             .clicked()
         {
             target = Some(current + 1);
@@ -217,12 +240,27 @@ impl Reader {
         let page = self.pages.get(self.anchor.0)?;
         Some(self.width * pixels_per_point / page.size[0] as f32)
     }
-    pub fn details(&self, ui: &mut egui::Ui, lang: Language) {
+    pub fn details(&self, ui: &mut egui::Ui, lang: Language, p: Palette) {
         if let Some(page) = self.pages.get(self.anchor.0) {
-            ui.heading(lang.ui_text("当前图片", "Current page"));
-            ui.label(page.path.file_name().unwrap_or_default().to_string_lossy());
-            ui.label(format!("{} / {}", self.anchor.0 + 1, self.pages.len()));
-            ui.label(format!("{} × {} px", page.size[0], page.size[1]));
+            theme::section_title(ui, p, lang.ui_text("当前图片", "Current page"));
+            ui.label(
+                egui::RichText::new(format!("{} / {}", self.anchor.0 + 1, self.pages.len()))
+                    .size(20.)
+                    .color(p.text_primary),
+            );
+            theme::section_divider(ui, p);
+            theme::kv_wrapped(
+                ui,
+                p,
+                lang.ui_text("文件名", "File name"),
+                &page.path.file_name().unwrap_or_default().to_string_lossy(),
+            );
+            theme::kv_row(
+                ui,
+                p,
+                lang.ui_text("图像尺寸", "Dimensions"),
+                format!("{} × {} px", page.size[0], page.size[1]),
+            );
         }
     }
     fn page_at(&self, y: f64) -> usize {
@@ -231,8 +269,7 @@ impl Reader {
             .saturating_sub(1)
             .min(self.pages.len() - 1)
     }
-    // Route notched wheels before egui turns each notch into several scroll frames.
-    // Precision scrolling (including a two-finger swipe) keeps its native momentum.
+    // Handle Shift before egui maps Shift + wheel to horizontal scrolling.
     pub fn route_wheel(&self, ctx: &egui::Context, input: &mut egui::RawInput) {
         let Some((rect, layer)) = self.canvas else {
             return;
@@ -243,17 +280,25 @@ impl Reader {
                 egui::Event::PointerMoved(pos) => pointer = Some(*pos),
                 egui::Event::PointerGone => pointer = None,
                 egui::Event::MouseWheel {
-                    unit: egui::MouseWheelUnit::Line,
+                    unit,
                     delta,
                     modifiers,
                     ..
-                } if !modifiers.alt
-                    && !modifiers.shift
-                    && delta.y != 0.
+                } if modifiers.shift
+                    && *delta != egui::Vec2::ZERO
                     && pointer
                         .is_some_and(|p| rect.contains(p) && ctx.layer_id_at(p) == Some(layer)) =>
                 {
-                    *event = egui::Event::Zoom((delta.y * 40. / 140.).clamp(-1.2, 1.2).exp());
+                    // Some platforms report Shift + vertical wheel on the x axis.
+                    let distance = if delta.y != 0. { delta.y } else { delta.x };
+                    let scale = match unit {
+                        egui::MouseWheelUnit::Point => 1.,
+                        egui::MouseWheelUnit::Line => {
+                            ctx.options(|o| o.input_options.line_scroll_speed)
+                        }
+                        egui::MouseWheelUnit::Page => rect.height(),
+                    };
+                    *event = egui::Event::Zoom((distance * scale / 140.).clamp(-1.2, 1.2).exp());
                 }
                 _ => {}
             }
@@ -570,7 +615,7 @@ mod tests {
     }
 
     #[test]
-    fn wheel_zooms_at_pointer_and_precision_scroll_reads() {
+    fn wheel_scrolls_and_shift_wheel_zooms_at_pointer() {
         let ctx = egui::Context::default();
         let worker = Worker::new(ctx.clone());
         let mut ticket = Ticket::default();
@@ -616,7 +661,11 @@ mod tests {
         let focus = pos - reader.canvas.unwrap().0.min;
         frame(
             &mut reader,
-            vec![wheel(egui::MouseWheelUnit::Line, 1., none)],
+            vec![wheel(
+                egui::MouseWheelUnit::Line,
+                1.,
+                egui::Modifiers::SHIFT,
+            )],
             &mut ticket,
         );
         assert!(reader.width > width);
@@ -625,13 +674,17 @@ mod tests {
         assert!((reader.anchor.1 * 20. * reader.width - focus.y * (ratio - 1.)).abs() < 1.);
         frame(
             &mut reader,
-            vec![wheel(egui::MouseWheelUnit::Line, -1., none)],
+            vec![wheel(
+                egui::MouseWheelUnit::Line,
+                -1.,
+                egui::Modifiers::SHIFT,
+            )],
             &mut ticket,
         );
         assert!((reader.width - width).abs() < 0.01);
         for (unit, mods) in [
             (egui::MouseWheelUnit::Point, none),
-            (egui::MouseWheelUnit::Line, egui::Modifiers::ALT),
+            (egui::MouseWheelUnit::Line, none),
         ] {
             let before = reader.anchor.1;
             frame(&mut reader, vec![wheel(unit, -3., mods)], &mut ticket);
@@ -729,7 +782,12 @@ mod tests {
             };
             let _ = ctx.run_ui(input, |ui| {
                 egui::CentralPanel::default().show(ui, |ui| {
-                    ui.horizontal(|ui| assert_eq!(reader.controls(ui, Language::English), None));
+                    ui.horizontal(|ui| {
+                        assert_eq!(
+                            reader.controls(ui, Language::English, theme::NIGHT_PALETTE),
+                            None
+                        )
+                    });
                     reader.show(ui, Language::English, &worker, &mut ticket);
                 });
             });

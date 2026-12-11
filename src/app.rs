@@ -1,3 +1,5 @@
+mod chrome;
+
 #[cfg(not(target_os = "macos"))]
 use crate::source::WSI_EXTENSIONS;
 use crate::{
@@ -450,192 +452,7 @@ impl Viewer {
                 .scale_for_toolbar(factor, ctx.input(|i| i.content_rect()));
         }
     }
-    fn toolbar(&mut self, root: &mut egui::Ui) -> bool {
-        let ctx = &root.ctx().clone();
-        let mut actual_size = false;
-        let p = self.theme.bar_palette();
-        let previous_language = self.language;
-        egui::Panel::top("toolbar")
-            .exact_size(42.0)
-            .frame(theme::toolbar_frame(p))
-            .show(root, |ui| {
-                theme::paint_band(ui, self.theme, ui.max_rect().expand2(vec2(12., 0.)));
-                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    if theme::toolbar_preferences(ui, &mut self.language, p) {
-                        self.picker = Some(theme::Picker::new(self.theme));
-                    }
-                    ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
-                        egui::ScrollArea::horizontal()
-                            .id_salt("toolbar actions")
-                            .scroll_bar_visibility(
-                                egui::scroll_area::ScrollBarVisibility::AlwaysHidden,
-                            )
-                            .show(ui, |ui| {
-                                ui.horizontal_centered(|ui| {
-                                    actual_size = self.toolbar_actions(ui, p);
-                                });
-                            });
-                    });
-                });
-            });
-        if previous_language != self.language {
-            theme::install_fonts(ctx, self.language);
-            let preference = LanguagePreference {
-                language: self.language,
-            };
-            if let Err(error) = preference.save() {
-                self.error = Some(error.context(Text::pair("语言 / Language", "Language / 语言")));
-            }
-        }
-        actual_size
-    }
-
-    fn toolbar_actions(&mut self, ui: &mut egui::Ui, p: Palette) -> bool {
-        let lang = self.language;
-        if theme::toolbar_button(ui, p, lang.ui_text("打开文件", "Open File"), false, true)
-            .on_hover_text(format!(
-                "⌘ / Ctrl + O · JPEG / PNG / WebP / DICOM / {}",
-                crate::source::WSI_EXTENSIONS.join(" / ")
-            ))
-            .clicked()
-        {
-            self.open_dialog(false);
-        }
-        if theme::toolbar_button(
-            ui,
-            p,
-            lang.ui_text("打开文件夹", "Open Folder"),
-            false,
-            true,
-        )
-        .on_hover_text(lang.ui_text(
-            "打开 DICOM 检查、漫画或单话目录",
-            "Open a DICOM study, comic or chapter folder",
-        ))
-        .clicked()
-        {
-            self.open_dialog(true);
-        }
-
-        if theme::toolbar_button(
-            ui,
-            p,
-            lang.ui_text("关闭", "Close"),
-            false,
-            self.path.is_some(),
-        )
-        .on_hover_text(lang.ui_text("关闭当前影像", "Close current image"))
-        .clicked()
-        {
-            if self.comic_open && self.path.as_deref().is_some_and(|p| self.session.close(p)) {
-                self.save_after = Some(Instant::now());
-            }
-            self.set_source(None);
-        }
-        ui.add_space(4.0);
-        theme::toolbar_divider(ui, p);
-        ui.add_space(4.0);
-        let has_image = !matches!(self.content, Content::Empty);
-        if theme::toolbar_button(
-            ui,
-            p,
-            lang.ui_text("适应窗口", "Fit to Window"),
-            false,
-            has_image,
-        )
-        .on_hover_text("F")
-        .clicked()
-        {
-            self.fit_view();
-        }
-        let ready = match &self.content {
-            Content::Raster(_) => true,
-            Content::Slide(s) => s.associated_name.is_none() || s.associated.is_some(),
-            Content::Exam(e) => e.frame.is_some(),
-            Content::Comic(r) => r.scale(ui.ctx().pixels_per_point()).is_some(),
-            Content::Empty => false,
-        };
-
-        let actual_size =
-            theme::toolbar_button(ui, p, lang.ui_text("原始大小", "Actual Size"), false, ready)
-                .on_hover_text(lang.ui_text("100% · 按原图像素显示", "100% · Native pixel size"))
-                .clicked();
-        if theme::toolbar_button(ui, p, "−", false, has_image)
-            .on_hover_text(lang.ui_text("缩小", "Zoom out"))
-            .clicked()
-        {
-            self.zoom_view(ui.ctx(), 0.8);
-        }
-        if theme::toolbar_button(ui, p, "+", false, has_image)
-            .on_hover_text(lang.ui_text("放大", "Zoom in"))
-            .clicked()
-        {
-            self.zoom_view(ui.ctx(), 1.25);
-        }
-        if theme::toolbar_button(
-            ui,
-            p,
-            lang.ui_text("信息", "Info"),
-            self.show_info(),
-            has_image,
-        )
-        .on_hover_text(lang.ui_text("切换右侧检查信息栏", "Show or hide image details"))
-        .clicked()
-        {
-            if let Content::Comic(r) = &mut self.content {
-                r.info = !r.info;
-            } else {
-                self.info = !self.info;
-            }
-        }
-        if let Some(path) = &self.path {
-            ui.add_space(4.0);
-            theme::toolbar_divider(ui, p);
-            ui.add_space(6.0);
-            let name = path
-                .file_name()
-                .unwrap_or(path.as_os_str())
-                .to_string_lossy();
-            let max_name_w = ui.available_width().clamp(0.0, 320.0);
-            ui.scope(|ui| {
-                ui.set_max_width(max_name_w);
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(name)
-                            .font(FontId::proportional(12.5))
-                            .color(p.text_secondary),
-                    )
-                    .truncate(),
-                )
-                .on_hover_text(path.display().to_string());
-            });
-        }
-        actual_size
-    }
-
-    fn status(&self, root: &mut egui::Ui) {
-        let ctx = &root.ctx().clone();
-        let p = self.theme.bar_palette();
-        egui::Panel::bottom("status")
-            .exact_size(28.0)
-            .frame(theme::status_frame(p))
-            .show(root, |ui| {
-                theme::paint_band(ui, self.theme, ui.max_rect().expand2(vec2(12., 0.)));
-                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(
-                        RichText::new(concat!("v", env!("CARGO_PKG_VERSION")))
-                            .font(FontId::proportional(12.0))
-                            .color(p.text_muted),
-                    );
-                    ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
-                        self.status_details(ctx, ui, p);
-                    });
-                });
-            });
-    }
-
-    fn status_details(&self, ctx: &Context, ui: &mut egui::Ui, p: Palette) {
+    fn status_details(&self, ui: &mut egui::Ui, p: Palette) {
         let lang = self.language;
         let status_font = FontId::proportional(12.0);
         if self.loading {
@@ -671,20 +488,7 @@ impl Viewer {
                 );
             }
         }
-        let scale = match &self.content {
-            Content::Empty => None,
-            Content::Comic(r) => r.scale(ctx.pixels_per_point()).map(f64::from),
-            _ => Some(self.camera.pixel_scale() * f64::from(ctx.pixels_per_point())),
-        };
-        if !self.loading
-            && let Some(scale) = scale
-        {
-            ui.label(
-                RichText::new(format!("{:.1}%", scale * 100.0))
-                    .font(status_font.clone())
-                    .color(p.text_secondary),
-            );
-        } else if !self.loading {
+        if !self.loading && self.error.is_none() && matches!(self.content, Content::Empty) {
             ui.label(
                 RichText::new(lang.ui_text("本地 · 只读", "Local files · Read-only"))
                     .font(status_font.clone())
@@ -1080,7 +884,7 @@ impl Viewer {
                                 );
                             }
                         }
-                        Content::Comic(r) => r.details(ui, lang),
+                        Content::Comic(r) => r.details(ui, lang, p),
                         Content::Empty => {}
                     });
             });
@@ -1100,26 +904,6 @@ impl Viewer {
             if actual_size {
                 reader.actual_size();
             }
-            egui::Panel::top("chapter navigation").show(root, |ui| {
-                theme::paint_band(ui, self.theme, ui.max_rect().expand2(vec2(8., 3.)));
-                ui.horizontal(|ui| {
-                    if let Some(index) = reader.controls(ui, lang) {
-                        self.ticket = self.worker.plan(reader.change(index));
-                        let bookmark = comic::Bookmark {
-                            chapter: reader.book.chapters[index]
-                                .strip_prefix(&reader.book.root)
-                                .unwrap()
-                                .to_owned(),
-                            root: reader.book.root.clone(),
-                            ..Default::default()
-                        };
-                        self.session.record(bookmark);
-                        self.save_after = Some(Instant::now());
-                        self.loading = true;
-                        self.error = None;
-                    }
-                });
-            });
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE.fill(p.canvas_bg))
                 .show(root, |ui| {
@@ -1138,6 +922,10 @@ impl Viewer {
             .frame(egui::Frame::NONE.fill(p.canvas_bg))
             .show(root, |ui| {
                 theme::paint_canvas(ui, self.theme);
+                if matches!(self.content, Content::Empty) {
+                    self.welcome(ui, p);
+                    return;
+                }
                 let (rect, response) =
                     ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
                 if !rect.is_positive() {
@@ -1167,44 +955,6 @@ impl Viewer {
                     }),
                     Content::Comic(_) | Content::Empty => None,
                 };
-                if matches!(&self.content, Content::Empty) {
-                    let center = rect.center();
-                    let title = if self.loading {
-                        lang.ui_text("正在打开影像", "Opening image…")
-                    } else if self.error.is_some() {
-                        lang.ui_text("无法打开影像", "Couldn’t open image")
-                    } else {
-                        lang.ui_text(
-                            "拖放漫画目录、CBZ/ZIP、CB7/7Z、CBR/RAR、CBT/TAR 文件或影像到此处",
-                            "Drop a comic folder, CBZ/ZIP, CB7/7Z, CBR/RAR, CBT/TAR file or image here",
-                        )
-                    };
-                    painter.text(
-                        center - vec2(0.0, 14.0),
-                        Align2::CENTER_CENTER,
-                        title,
-                        FontId::proportional(22.0),
-                        p.text_primary,
-                    );
-                    let detail = if self.loading {
-                        lang.ui_text("正在读取本地文件", "Reading local files…")
-                    } else if self.error.is_some() {
-                        lang.ui_text("详情见窗口底部", "See the status bar for details.")
-                    } else {
-                        lang.ui_text(
-                            "支持 JPEG、PNG、WebP、全片切片与 DICOM",
-                            "Open JPEG, PNG, WebP, whole slides or DICOM.",
-                        )
-                    };
-                    painter.text(
-                        center + vec2(0.0, 18.0),
-                        Align2::CENTER_CENTER,
-                        detail,
-                        FontId::proportional(13.5),
-                        p.text_secondary,
-                    );
-                    return;
-                }
                 let line_scroll_speed = ctx.options(|o| o.input_options.line_scroll_speed);
                 let (scroll, pinch, modifiers) = ctx.input(|i| {
                     (
@@ -1447,6 +1197,9 @@ impl eframe::App for Viewer {
             if open {
                 self.open_dialog(folder);
             }
+            if ctx.input(|i| i.key_pressed(Key::I) && i.modifiers.is_none()) {
+                self.toggle_info();
+            }
             if fit {
                 self.fit_view();
             }
@@ -1457,8 +1210,8 @@ impl eframe::App for Viewer {
                 self.step(-1);
             }
         }
-        let actual_size = self.toolbar(root);
-        self.status(root);
+        self.toolbar(root);
+        let actual_size = self.status(root);
         self.sidebar(root);
         self.canvas(root, actual_size);
         if let Some(picker) = &mut self.picker {
