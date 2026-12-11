@@ -37,6 +37,30 @@ jobs:
           python scripts/make-smoke-fixtures.py smoke-fixtures --lossy-jpeg2000
           curl --fail --location --retry 2 https://openslide.cs.cmu.edu/download/openslide-testdata/Aperio/CMU-1-Small-Region.svs -o smoke-fixtures/cmu-small.svs
           python -c "import hashlib, pathlib; assert hashlib.sha256(pathlib.Path('smoke-fixtures/cmu-small.svs').read_bytes()).hexdigest() == 'ed92d5a9f2e86df67640d6f92ce3e231419ce127131697fbbce42ad5e002c8a7'"
+      - name: Import macOS release signing identity
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          : "${CERTIFICATE:?Missing MACOS_CERTIFICATE_P12_BASE64}" "${CERTIFICATE_PASSWORD:?Missing MACOS_CERTIFICATE_PASSWORD}" "${TEAM_ID:?Missing APPLE_TEAM_ID}"
+          umask 077
+          keychain="$RUNNER_TEMP/webtoon-signing.keychain-db"
+          certificate="$RUNNER_TEMP/webtoon-signing.p12"
+          trap 'rm -f "$certificate"' EXIT
+          printf '%s' "$CERTIFICATE" | base64 -D > "$certificate"
+          password=$(openssl rand -hex 32)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$certificate" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
+          identity=$(security find-identity -v -p codesigning "$keychain" | awk -v team="($TEAM_ID)\"" 'index($0, "Developer ID Application: ") && index($0, team) {print $2}')
+          [[ "$identity" =~ ^[0-9A-Fa-f]{40}$ ]] || { echo "Expected one valid Developer ID Application identity for APPLE_TEAM_ID"; exit 1; }
+          echo "BITPATH_CODESIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
       - name: Package and smoke-test macOS
         if: runner.os == 'macOS'
         shell: bash
@@ -47,6 +71,29 @@ jobs:
           hdiutil attach -readonly -nobrowse -mountpoint "$mountPoint" "$dmg"
           trap 'hdiutil detach "$mountPoint"; rmdir "$mountPoint"' EXIT
           python scripts/smoke.py "$mountPoint/Webtoon Viewer.app/Contents/MacOS/webtoon-viewer" smoke-fixtures
+      - name: Notarize and verify macOS disk image
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APP_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          : "${APPLE_ID:?Missing APPLE_ID}" "${APP_PASSWORD:?Missing APPLE_APP_SPECIFIC_PASSWORD}" "${TEAM_ID:?Missing APPLE_TEAM_ID}"
+          images=(dist/*.dmg)
+          [[ ${#images[@]} -eq 1 && -f "${images[0]}" ]]
+          dmg=${images[0]}
+          codesign --force --timestamp --sign "$BITPATH_CODESIGN_IDENTITY" "$dmg"
+          xcrun notarytool submit "$dmg" --apple-id "$APPLE_ID" --password "$APP_PASSWORD" --team-id "$TEAM_ID" --wait
+          xcrun stapler staple "$dmg"
+          xcrun stapler validate "$dmg"
+          spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
+      - name: Remove signing keychain
+        if: always() && runner.os == 'macOS'
+        shell: bash
+        run: |
+          keychain="$RUNNER_TEMP/webtoon-signing.keychain-db"
+          if [[ -f "$keychain" ]]; then security delete-keychain "$keychain"; fi
       - name: Package and smoke-test Windows
         if: runner.os == 'Windows'
         shell: pwsh
