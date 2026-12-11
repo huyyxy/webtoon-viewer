@@ -2,7 +2,7 @@
 
 ## Comic folders and archives
 
-Version 0.4.1 reads these eight extensions directly, without external extraction tools. Each archive opens as one chapter. Use single-volume archives. Encrypted ZIP/CBZ (ZipCrypto or AES), 7z/CB7 and RAR/CBR files prompt for a password per chapter. Passwords are not saved.
+The reader opens these eight extensions directly, without external extraction tools. Each archive opens as one chapter. Use single-volume archives. Encrypted ZIP/CBZ (ZipCrypto or AES), 7z/CB7 and RAR/CBR files prompt for a password per chapter. Passwords are not saved.
 
 | Archive | Standard | Comic | Notes |
 | --- | --- | --- | --- |

@@ -6,7 +6,7 @@ Webtoon Viewer is an offline vertical comic reader for macOS and Windows. Drop a
 
 ## Supported comic formats
 
-**v0.4.1 adds password support for ZIP, CBZ, 7Z, CB7, RAR and CBR.** The reader also opens plain TAR and CBT files. All eight extensions work without an external extractor. Open one archive as a chapter or mix archives and chapter folders in a single book.
+The reader supports password-protected ZIP, CBZ, 7Z, CB7, RAR and CBR files, along with plain TAR and CBT files. All eight extensions work without an external extractor. Open one archive as a chapter or mix archives and chapter folders in a single book.
 
 | Archive family | Standard extension | Comic extension | How it opens |
 | --- | --- | --- | --- |
