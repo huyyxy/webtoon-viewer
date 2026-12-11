@@ -30,7 +30,7 @@ impl Selection {
 
 pub enum Plan {
     Chapter(PathBuf, Option<String>),
-    Band(comic::Band, PathBuf, [u32; 2]),
+    Bands(Vec<(comic::Band, PathBuf, [u32; 2])>),
     Tiles(Vec<wsi::Tile>),
     Frame {
         selection: Selection,
@@ -282,8 +282,13 @@ fn run(inbox: &Inbox, tx: &mpsc::SyncSender<(Ticket, Event)>, ctx: &egui::Contex
                     Err(e) => send(Event::Failure(e), true),
                 }
             }
-            (_, Some(Plan::Band(key, path, size))) => {
-                send(Event::Band(key, decoder.band(&path, size, key.index)), true)
+            (_, Some(Plan::Bands(bands))) => {
+                for (key, path, size) in bands {
+                    if cancelled(true) {
+                        break;
+                    }
+                    send(Event::Band(key, decoder.band(&path, size, key.index)), true);
+                }
             }
             (Some(Document::Slide(slide)), Some(Plan::Tiles(tiles))) => {
                 for tile in tiles {
@@ -526,25 +531,38 @@ mod worker_tests {
 
         let folder = tempfile::tempdir()?;
         image::RgbImage::new(2, 2).save(folder.path().join("1.png"))?;
-        let nested = folder.path().join("series");
-        std::fs::create_dir(&nested)?;
+        let hidden = folder.path().join(".series");
+        std::fs::create_dir(&hidden)?;
+        std::fs::write(folder.path().join(".DS_Store"), b"Finder metadata")?;
         let obj = InMemDicomObject::from_element_iter([
             DataElement::new(tags::ROWS, VR::US, PrimitiveValue::from(2u16)),
             DataElement::new(tags::COLUMNS, VR::US, PrimitiveValue::from(2u16)),
             DataElement::new(tags::STUDY_INSTANCE_UID, VR::UI, "2.25.1"),
             DataElement::new(tags::SERIES_INSTANCE_UID, VR::UI, "2.25.2"),
         ]);
-        obj.with_meta(
+        let obj = obj.with_meta(
             FileMetaTableBuilder::new()
                 .transfer_syntax(uids::EXPLICIT_VR_LITTLE_ENDIAN)
                 .media_storage_sop_class_uid(uids::CT_IMAGE_STORAGE)
                 .media_storage_sop_instance_uid("2.25.3"),
-        )?
-        .write_to_file(nested.join("0001"))?;
+        )?;
+        obj.write_to_file(hidden.join("0001"))?;
+        obj.write_to_file(folder.path().join(".hidden.dcm"))?;
         assert!(matches!(
             open_document(folder.path(), FolderMode::Auto, || false)?,
+            Document::Comic(_)
+        ));
+        assert!(matches!(
+            open_document(&hidden, FolderMode::Auto, || false)?,
             Document::Exam(_)
         ));
+        let nested = folder.path().join("series");
+        std::fs::create_dir(&nested)?;
+        obj.write_to_file(nested.join("0001"))?;
+        let Document::Exam(exam) = open_document(folder.path(), FolderMode::Auto, || false)? else {
+            panic!("expected visible DICOM series");
+        };
+        assert_eq!(exam.skipped, 1); // Only the visible PNG was probed and skipped.
         Ok(())
     }
 
@@ -594,14 +612,21 @@ mod worker_tests {
             page: 104,
             index: 2,
         };
-        let ticket = worker.plan(Plan::Band(band, page.path.clone(), page.size));
-        let Event::Band(key, result) = receive(ticket)? else {
-            panic!("expected page band");
-        };
-        assert_eq!(key, band);
-        let result = result?;
-        assert_eq!(result.dimensions(), (2, 1));
-        assert_eq!(result.get_pixel(0, 0).0, [21, 42, 84, 255]);
+        let first = comic::Band { index: 0, ..band };
+        let ticket = worker.plan(Plan::Bands(
+            [band, first]
+                .map(|key| (key, page.path.clone(), page.size))
+                .into(),
+        ));
+        for (expected, height) in [(band, 1), (first, 2)] {
+            let Event::Band(key, result) = receive(ticket)? else {
+                panic!("expected page band");
+            };
+            assert_eq!(key, expected);
+            let result = result?;
+            assert_eq!(result.dimensions(), (2, height));
+            assert_eq!(result.get_pixel(0, 0).0, [21, 42, 84, 255]);
+        }
         Ok(())
     }
 

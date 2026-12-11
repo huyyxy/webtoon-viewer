@@ -65,6 +65,8 @@ Open the palette icon in the upper-right toolbar to choose from 14 appearance th
 | --- | --- |
 | Notched mouse wheel | Scroll up or down to read. Hold Shift while scrolling to zoom around the pointer. |
 | Trackpad or precision wheel | Swipe with two fingers or use smooth scrolling to read. Pinch to zoom, or hold Shift while scrolling a precision wheel. |
+| macOS or Windows trackpad | In the reading area, swipe left with two fingers for the next chapter or right for the previous one. When the page is wider than the viewport, swipe horizontally to pan. |
+| Windows mouse | Use the forward side button for the next chapter and the back side button for the previous one. When zoomed in past the viewport width, drag with the left button to pan. |
 | Fit to Window / F | Fit the strip to the reading area's width. |
 | 1:1 (Actual Size) / − / + | Use the native width of the page at the top of the viewport as 100%, or zoom the entire chapter in steps. Scrollbars give access to areas outside the viewport. |
 | Upper-right info panel / I | Show the current page's filename, position in the chapter and source dimensions. |

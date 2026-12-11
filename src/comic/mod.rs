@@ -1,6 +1,10 @@
 mod packed;
 mod session;
+#[cfg(target_os = "macos")]
+mod swipe;
 mod view;
+#[cfg(any(windows, test))]
+mod windows_navigation;
 pub use session::{Bookmark, Session};
 pub use view::Reader;
 

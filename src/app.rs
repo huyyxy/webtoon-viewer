@@ -1112,7 +1112,8 @@ impl Viewer {
 impl eframe::App for Viewer {
     fn raw_input_hook(&mut self, ctx: &Context, input: &mut egui::RawInput) {
         if self.picker.is_none()
-            && let Content::Comic(reader) = &self.content
+            && self.unlock.is_none()
+            && let Content::Comic(reader) = &mut self.content
         {
             reader.route_wheel(ctx, input);
         }

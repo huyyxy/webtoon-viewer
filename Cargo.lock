@@ -4876,6 +4876,7 @@ name = "webtoon-viewer"
 version = "0.4.1"
 dependencies = [
  "anyhow",
+ "block2 0.6.2",
  "bytemuck",
  "byteorder",
  "dicom-core",
@@ -4891,6 +4892,8 @@ dependencies = [
  "kamadak-exif",
  "lcms2",
  "libloading",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
  "png",
  "rars",
  "rfd",
@@ -4903,6 +4906,7 @@ dependencies = [
  "unicode-bidi",
  "walkdir",
  "wgpu",
+ "windows-sys 0.61.2",
  "zip",
 ]
 

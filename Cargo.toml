@@ -38,9 +38,13 @@ sevenz-rust2 = { version = "0.27", default-features = false, features = ["deflat
 tar = { version = "0.4", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-core-foundation", "NSEvent", "NSView", "NSWindow"] }
 wgpu = { version = "29", default-features = false, features = ["metal"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Registry"] }
 wgpu = { version = "29", default-features = false, features = ["dx12"] }
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]

@@ -245,6 +245,9 @@ pub fn catalog(path: &Path, cancelled: impl Fn() -> bool) -> Result<Catalog> {
         .follow_links(true)
         .sort_by_file_name()
         .into_iter()
+        .filter_entry(|entry| {
+            entry.depth() == 0 || !entry.file_name().as_encoded_bytes().starts_with(b".")
+        })
         .filter_map(|entry| match entry {
             Ok(entry) if entry.file_type().is_file() => Some(Ok(entry.into_path())),
             Ok(_) => None,
