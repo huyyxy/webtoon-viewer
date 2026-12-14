@@ -40,54 +40,54 @@ pub struct Palette {
 
 pub const NIGHT_PALETTE: Palette = Palette {
     dark: true,
-    canvas_bg: Color32::from_rgb(22, 22, 22),
-    surface_bar: Color32::from_rgb(34, 34, 34),
-    surface_panel: Color32::from_rgb(34, 34, 34),
-    surface_control: Color32::from_rgb(48, 48, 48),
-    surface_popup: Color32::from_rgb(44, 44, 44),
-    border_subtle: Color32::from_rgb(52, 52, 52),
-    border_control: Color32::from_rgb(72, 72, 72),
-    border_hover: Color32::from_rgb(100, 100, 100),
-    text_primary: Color32::from_rgb(236, 236, 236),
-    text_secondary: Color32::from_rgb(170, 170, 170),
-    text_muted: Color32::from_rgb(122, 122, 122),
-    hover_bg: Color32::from_rgb(54, 54, 54),
-    active_bg: Color32::from_rgb(62, 62, 62),
-    accent: Color32::from_rgb(16, 170, 114),
-    accent_text: Color32::from_rgb(86, 210, 160),
-    selected_bg: Color32::from_rgb(28, 58, 46),
-    selected_hover_bg: Color32::from_rgb(34, 70, 55),
-    selected_border: Color32::from_rgb(44, 112, 86),
+    canvas_bg: Color32::from_rgb(23, 22, 20),
+    surface_bar: Color32::from_rgb(35, 33, 30),
+    surface_panel: Color32::from_rgb(35, 33, 30),
+    surface_control: Color32::from_rgb(48, 45, 41),
+    surface_popup: Color32::from_rgb(43, 40, 36),
+    border_subtle: Color32::from_rgb(56, 52, 47),
+    border_control: Color32::from_rgb(74, 69, 62),
+    border_hover: Color32::from_rgb(106, 98, 88),
+    text_primary: Color32::from_rgb(240, 236, 228),
+    text_secondary: Color32::from_rgb(176, 169, 158),
+    text_muted: Color32::from_rgb(126, 119, 110),
+    hover_bg: Color32::from_rgb(55, 51, 46),
+    active_bg: Color32::from_rgb(65, 60, 54),
+    accent: Color32::from_rgb(229, 169, 53),
+    accent_text: Color32::from_rgb(244, 200, 98),
+    selected_bg: Color32::from_rgb(56, 46, 29),
+    selected_hover_bg: Color32::from_rgb(68, 56, 34),
+    selected_border: Color32::from_rgb(122, 94, 41),
     error_text: Color32::from_rgb(244, 134, 134),
-    overlay_bg: Color32::from_rgba_premultiplied(12, 12, 12, 200),
-    overlay_text: Color32::from_rgb(240, 240, 240),
-    overlay_accent: Color32::from_rgb(110, 222, 178),
+    overlay_bg: Color32::from_rgba_premultiplied(16, 15, 13, 204),
+    overlay_text: Color32::from_rgb(244, 240, 234),
+    overlay_accent: Color32::from_rgb(246, 204, 108),
 };
 
 pub const DAY_PALETTE: Palette = Palette {
     dark: false,
-    canvas_bg: Color32::from_rgb(234, 234, 234),
-    surface_bar: Color32::from_rgb(248, 248, 248),
-    surface_panel: Color32::from_rgb(255, 255, 255),
-    surface_control: Color32::from_rgb(241, 241, 241),
-    surface_popup: Color32::from_rgb(255, 255, 255),
-    border_subtle: Color32::from_rgb(226, 226, 226),
-    border_control: Color32::from_rgb(206, 206, 206),
-    border_hover: Color32::from_rgb(160, 160, 160),
-    text_primary: Color32::from_rgb(28, 28, 28),
-    text_secondary: Color32::from_rgb(88, 88, 88),
-    text_muted: Color32::from_rgb(140, 140, 140),
-    hover_bg: Color32::from_rgb(242, 242, 242),
-    active_bg: Color32::from_rgb(230, 230, 230),
-    accent: Color32::from_rgb(0, 150, 100),
-    accent_text: Color32::from_rgb(0, 112, 74),
-    selected_bg: Color32::from_rgb(228, 245, 237),
-    selected_hover_bg: Color32::from_rgb(216, 239, 228),
-    selected_border: Color32::from_rgb(128, 204, 172),
-    error_text: Color32::from_rgb(208, 52, 52),
-    overlay_bg: Color32::from_rgba_premultiplied(16, 16, 16, 190),
-    overlay_text: Color32::from_rgb(248, 248, 248),
-    overlay_accent: Color32::from_rgb(110, 222, 178),
+    canvas_bg: Color32::from_rgb(235, 232, 226),
+    surface_bar: Color32::from_rgb(247, 245, 240),
+    surface_panel: Color32::from_rgb(252, 251, 248),
+    surface_control: Color32::from_rgb(241, 238, 232),
+    surface_popup: Color32::from_rgb(252, 251, 248),
+    border_subtle: Color32::from_rgb(225, 220, 212),
+    border_control: Color32::from_rgb(204, 198, 188),
+    border_hover: Color32::from_rgb(162, 154, 142),
+    text_primary: Color32::from_rgb(36, 32, 27),
+    text_secondary: Color32::from_rgb(98, 91, 82),
+    text_muted: Color32::from_rgb(148, 140, 129),
+    hover_bg: Color32::from_rgb(239, 235, 228),
+    active_bg: Color32::from_rgb(229, 224, 215),
+    accent: Color32::from_rgb(181, 105, 20),
+    accent_text: Color32::from_rgb(138, 78, 12),
+    selected_bg: Color32::from_rgb(249, 238, 216),
+    selected_hover_bg: Color32::from_rgb(244, 229, 198),
+    selected_border: Color32::from_rgb(220, 185, 122),
+    error_text: Color32::from_rgb(204, 54, 54),
+    overlay_bg: Color32::from_rgba_premultiplied(20, 18, 15, 194),
+    overlay_text: Color32::from_rgb(248, 245, 240),
+    overlay_accent: Color32::from_rgb(246, 204, 108),
 };
 
 pub fn install_fonts(ctx: &Context, language: Language) {
@@ -476,12 +476,21 @@ pub fn dropdown_button(ui: &mut Ui, p: Palette, label: &str, fixed_width: Option
 #[derive(Clone, Copy)]
 pub enum ToolbarIcon {
     Panel,
-    Book,
     Fit,
     Previous,
     Next,
     Globe,
     Palette,
+    Settings,
+}
+
+pub fn on_accent(color: Color32) -> Color32 {
+    let luma = u32::from(color.r()) * 299 + u32::from(color.g()) * 587 + u32::from(color.b()) * 114;
+    if luma >= 150_000 {
+        Color32::from_rgb(28, 24, 20)
+    } else {
+        Color32::from_rgb(252, 250, 246)
+    }
 }
 
 pub fn icon_button(
@@ -536,23 +545,6 @@ pub fn draw_icon(
 ) {
     let stroke = Stroke::new(1.4 * scale, color);
     match icon {
-        ToolbarIcon::Book => {
-            let pt = |x, y| c + vec2(x, y) * scale;
-            for side in [-1., 1.] {
-                painter.add(egui::Shape::line(
-                    vec![
-                        pt(0., 5.5),
-                        pt(side * 3., 4.),
-                        pt(side * 7., 4.),
-                        pt(side * 7., -5.),
-                        pt(side * 3., -5.),
-                        pt(0., -3.5),
-                        pt(0., 5.5),
-                    ],
-                    stroke,
-                ));
-            }
-        }
         ToolbarIcon::Panel => {
             painter.rect_stroke(
                 Rect::from_center_size(c, vec2(15., 12.) * scale),
@@ -610,6 +602,15 @@ pub fn draw_icon(
                 painter.circle_filled(c + offset * scale, 1.15 * scale, color);
             }
             painter.circle_stroke(c + vec2(3.1, 2.5) * scale, 1.65 * scale, stroke);
+        }
+        ToolbarIcon::Settings => {
+            painter.circle_stroke(c, 2.5 * scale, stroke);
+            painter.circle_stroke(c, 5.2 * scale, stroke);
+            for i in 0..8 {
+                let angle = (i as f32) * std::f32::consts::FRAC_PI_4;
+                let dir = vec2(angle.cos(), angle.sin());
+                painter.line_segment([c + dir * (5.2 * scale), c + dir * (7.5 * scale)], stroke);
+            }
         }
     }
 }

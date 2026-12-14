@@ -87,85 +87,85 @@ impl ThemeMode {
                 Basic,
                 "日间",
                 "Daylight",
-                [0xeaeaea, 0xf8f8f8, 0x009664, 0xffffff],
+                [0xebe8e2, 0xf7f5f0, 0xb56914, 0xf9eed8],
             ),
             Self::Night => (
                 Basic,
                 "夜间",
                 "Night",
-                [0x161616, 0x222222, 0x10aa72, 0x303030],
+                [0x171614, 0x23211e, 0xe5a935, 0x382e1d],
             ),
             Self::Persimmon => (
                 Dopamine,
                 "柿橙汽水",
                 "Persimmon soda",
-                [0xffd6ad, 0xfff2dd, 0xae4318, 0xc5db38],
+                [0xf6dfc6, 0xfdf6ec, 0xc44d22, 0xdfa234],
             ),
             Self::Lime => (
                 Dopamine,
                 "青柠冰沙",
                 "Lime sorbet",
-                [0xd8ec97, 0x254b2c, 0x375c28, 0xe9f953],
+                [0xe4f0c5, 0x1e3a2c, 0x2f6840, 0xcde35b],
             ),
             Self::Strawberry => (
                 Dopamine,
                 "草莓乳酪",
                 "Strawberry cream",
-                [0xff9cc1, 0xfff1e8, 0x89113c, 0xfff1e8],
+                [0xf6d5df, 0xfdf6f2, 0xa82652, 0xe89ab5],
             ),
             Self::Pool => (
                 Dopamine,
                 "海盐泳池",
                 "Poolside aqua",
-                [0x48e7d2, 0xd8fff2, 0x00575d, 0xd8fff2],
+                [0xbfeae4, 0xedfbf8, 0x0f636b, 0x4ec2b8],
             ),
             Self::Mango => (
                 Dopamine,
                 "芒果金",
                 "Mango gold",
-                [0xffce35, 0x402439, 0x693021, 0xffe8a1],
+                [0xf6dc8a, 0x321f2d, 0x7c3d1e, 0xf5c445],
             ),
             Self::MidnightBlue => (
                 Dopamine,
                 "午夜蓝",
                 "Midnight blue",
-                [0x262e9e, 0xdce4ff, 0xd4ff78, 0x293286],
+                [0x1b2454, 0x131a40, 0xdce87a, 0x7f9cf5],
             ),
             Self::Chalk => (
                 Tibetan,
                 "暖壁白",
                 "Warm chalk",
-                [0xefe1ce, 0xeee0c9, 0x123b6e, 0xb67b2d],
+                [0xf3eadb, 0xe7dbc7, 0x1d4473, 0xb88234],
             ),
             Self::Ochre => (
                 Tibetan,
                 "黄土金",
                 "Golden ochre",
-                [0xefcc90, 0xe5bd7c, 0x805013, 0xa9621a],
+                [0xecdab8, 0xe0c592, 0x784518, 0xba6f2a],
             ),
             Self::Mist => (
                 Tibetan,
                 "烟石青",
                 "Mineral mist",
-                [0xbac5d1, 0xb4c0ca, 0x173f69, 0xffeace],
+                [0xd6e0e8, 0xc5d2dc, 0x1e4b75, 0xc49566],
             ),
             Self::Clay => (
                 Tibetan,
                 "浅朱砂",
                 "Pale cinnabar",
-                [0xe5b8a3, 0xe1ac94, 0x812c1e, 0xf1dec6],
+                [0xecd5c8, 0xdfc1b0, 0x8f2d22, 0xcfa26c],
             ),
             Self::Sage => (
                 Tibetan,
                 "灰叶绿",
                 "Muted sage",
-                [0xc8c9ae, 0xbfc2a2, 0x475331, 0xe8d5ac],
+                [0xd9e0d1, 0xcad3bf, 0x3b5239, 0xb8995e],
             ),
             Self::Lapis => (
                 Tibetan,
                 "夜石青",
                 "Night lapis",
-                [0x233e5c, 0x1b324e, 0xf4e8d3, 0xbd8e43],
+                [0x192d45, 0x132338, 0xdeb466, 0xefe3cd],
             ),
         };
         Preset {
@@ -213,30 +213,47 @@ fn is_dark(color: Color32) -> bool {
 fn colored(canvas: Color32, bar: Color32, accent: Color32) -> Palette {
     let dark = is_dark(canvas);
     let base = if dark { NIGHT_PALETTE } else { DAY_PALETTE };
-    let ink = if dark { rgb(0xf7f1e8) } else { rgb(0x242525) };
-    let paper = canvas.lerp_to_gamma(if dark { rgb(0x28212b) } else { rgb(0xfffcf7) }, 0.6);
+    let ink = if dark {
+        canvas.lerp_to_gamma(rgb(0xfaf6ee), 0.90)
+    } else {
+        canvas.lerp_to_gamma(rgb(0x141210), 0.88)
+    };
+    let paper = if dark {
+        canvas.lerp_to_gamma(rgb(0xf4efe6), 0.09)
+    } else {
+        canvas.lerp_to_gamma(rgb(0xfffdf9), 0.62)
+    };
     let mix = |t| paper.lerp_to_gamma(ink, t);
+    let accent_text = if dark {
+        accent.lerp_to_gamma(rgb(0xfffaf0), 0.14)
+    } else {
+        accent.lerp_to_gamma(ink, 0.12)
+    };
     Palette {
         dark,
         canvas_bg: canvas,
         surface_bar: bar,
         surface_panel: paper,
-        surface_control: mix(0.07),
+        surface_control: mix(if dark { 0.08 } else { 0.055 }),
         surface_popup: paper,
-        border_subtle: mix(0.16),
-        border_control: mix(0.30),
-        border_hover: mix(0.52),
+        border_subtle: mix(if dark { 0.14 } else { 0.12 }),
+        border_control: mix(if dark { 0.24 } else { 0.21 }),
+        border_hover: mix(if dark { 0.42 } else { 0.38 }),
         text_primary: ink,
-        text_secondary: mix(0.80),
-        text_muted: mix(0.69),
-        hover_bg: mix(0.10),
-        active_bg: mix(0.18),
+        text_secondary: mix(0.72),
+        text_muted: mix(0.50),
+        hover_bg: mix(if dark { 0.11 } else { 0.08 }),
+        active_bg: mix(if dark { 0.18 } else { 0.14 }),
         accent,
-        accent_text: accent,
-        selected_bg: paper.lerp_to_gamma(accent, 0.16),
-        selected_hover_bg: paper.lerp_to_gamma(accent, 0.24),
-        selected_border: accent,
-        overlay_accent: if dark { accent } else { rgb(0xffedcf) },
+        accent_text,
+        selected_bg: paper.lerp_to_gamma(accent, if dark { 0.20 } else { 0.14 }),
+        selected_hover_bg: paper.lerp_to_gamma(accent, if dark { 0.28 } else { 0.21 }),
+        selected_border: paper.lerp_to_gamma(accent, if dark { 0.62 } else { 0.56 }),
+        overlay_accent: if dark {
+            accent.lerp_to_gamma(rgb(0xfffaf0), 0.18)
+        } else {
+            rgb(0xf6cc6c)
+        },
         ..base
     }
 }

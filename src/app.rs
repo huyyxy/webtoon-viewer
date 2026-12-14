@@ -117,7 +117,9 @@ impl Viewer {
         };
         if let Some(path) = start {
             app.set_source(Some(path));
-        } else if let Some(path) = app.session.active.clone() {
+        } else if app.session.record_history
+            && let Some(path) = app.session.active.clone()
+        {
             app.open_source(Some(path), FolderMode::Comic);
         }
         if let Err(error) = preference {
@@ -233,7 +235,11 @@ impl Viewer {
             match event {
                 Event::Comic(book) => {
                     self.path = Some(book.root.clone());
-                    let restored = self.session.bookmark(&book.root).cloned();
+                    let restored = self
+                        .session
+                        .record_history
+                        .then(|| self.session.bookmark(&book.root).cloned())
+                        .flatten();
                     let mut reader = comic::Reader::new(book, restored);
                     self.ticket = self.worker.plan(reader.change(reader.chapter));
                     self.comic_open = true;

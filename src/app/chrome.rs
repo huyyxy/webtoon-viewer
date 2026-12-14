@@ -64,6 +64,37 @@ impl Viewer {
         }
     }
 
+    fn settings_menu(&mut self, ui: &mut egui::Ui) {
+        let lang = self.language;
+        ui.set_min_width(190.);
+        let mut record = self.session.record_history;
+        if ui
+            .checkbox(
+                &mut record,
+                lang.ui_text("记录阅读历史", "Record reading history"),
+            )
+            .changed()
+            && self.session.set_record_history(record)
+        {
+            self.save_after = Some(Instant::now());
+            self.flush_session();
+        }
+        ui.separator();
+        if ui
+            .add_enabled(
+                self.session.has_history(),
+                egui::Button::new(lang.ui_text("清除阅读历史", "Clear reading history")),
+            )
+            .clicked()
+        {
+            ui.close();
+            if self.session.clear() {
+                self.save_after = Some(Instant::now());
+                self.flush_session();
+            }
+        }
+    }
+
     pub(super) fn toolbar(&mut self, root: &mut egui::Ui) {
         let ctx = root.ctx().clone();
         let p = self.theme.bar_palette();
@@ -96,6 +127,14 @@ impl Viewer {
                     let open = theme::dropdown_button(ui, p, label, None);
                     egui::Popup::menu(&open).show(|ui| self.open_menu(ui));
                     ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                        let settings = theme::icon_button(
+                            ui,
+                            ToolbarIcon::Settings,
+                            lang.ui_text("设置", "Settings"),
+                            p,
+                            false,
+                        );
+                        egui::Popup::menu(&settings).show(|ui| self.settings_menu(ui));
                         if theme::toolbar_preferences(ui, &mut self.language, p) {
                             self.picker = Some(theme::Picker::new(self.theme));
                         }
@@ -222,15 +261,16 @@ impl Viewer {
                             && let Some(index) = reader.controls(ui, self.language, p)
                         {
                             self.ticket = self.worker.plan(reader.change(index));
-                            self.session.record(comic::Bookmark {
+                            if self.session.record(comic::Bookmark {
                                 chapter: reader.book.chapters[index]
                                     .strip_prefix(&reader.book.root)
                                     .unwrap()
                                     .to_owned(),
                                 root: reader.book.root.clone(),
                                 ..Default::default()
-                            });
-                            self.save_after = Some(Instant::now());
+                            }) {
+                                self.save_after = Some(Instant::now());
+                            }
                             self.loading = true;
                             self.error = None;
                         }
@@ -246,22 +286,25 @@ impl Viewer {
         let dragging = ui.input(|i| !i.raw.hovered_files.is_empty());
         let lang = self.language;
         let idle = !dragging && !self.loading;
-        let recent_count = if idle {
+        let recent_count = if idle && self.session.record_history {
             self.session.recent_books().take(3).count()
         } else {
             0
         };
-        let height = 104.
-            + if idle { 54. } else { 0. }
+        let height = 36.
+            + if self.loading { 38. } else { 0. }
+            + if idle { 56. } else { 0. }
             + if recent_count > 0 {
-                40. + 32. * recent_count as f32
+                52. + 36. * recent_count as f32
             } else {
                 0.
             };
-        let column = Rect::from_center_size(
-            rect.center(),
-            vec2((rect.width() - 40.).clamp(1., 380.), height),
+        let center = pos2(
+            rect.center().x,
+            (rect.center().y - 10.).max(rect.top() + height * 0.5),
         );
+        let column =
+            Rect::from_center_size(center, vec2((rect.width() - 40.).clamp(1., 380.), height));
         if dragging {
             ui.painter().rect(
                 rect.shrink(12.),
@@ -273,23 +316,14 @@ impl Viewer {
         }
         ui.scope_builder(egui::UiBuilder::new().max_rect(column), |ui| {
             ui.vertical_centered(|ui| {
-                let (mark, _) = ui.allocate_exact_size(vec2(54., 54.), Sense::hover());
-                ui.painter().rect_filled(mark, 14., p.surface_popup);
                 if self.loading {
+                    let (mark, _) = ui.allocate_exact_size(vec2(28., 28.), Sense::hover());
                     egui::Spinner::new()
                         .color(p.accent_text)
-                        .size(24.)
-                        .paint_at(ui, mark.shrink(15.));
-                } else {
-                    theme::draw_icon(
-                        ui.painter(),
-                        ToolbarIcon::Book,
-                        mark.center(),
-                        2.,
-                        p.accent_text,
-                    );
+                        .size(26.)
+                        .paint_at(ui, mark);
+                    ui.add_space(10.);
                 }
-                ui.add_space(6.);
                 let title = if dragging {
                     lang.ui_text("松开以打开", "Release to open")
                 } else if self.loading {
@@ -299,61 +333,58 @@ impl Viewer {
                 } else {
                     lang.ui_text("将漫画或图片拖到这里", "Drop a comic or image here")
                 };
-                ui.label(RichText::new(title).size(20.).color(p.text_primary));
+                ui.label(
+                    RichText::new(title)
+                        .size(22.)
+                        .strong()
+                        .color(p.text_primary),
+                );
                 if !idle {
                     return;
                 }
-                ui.add_space(8.);
-                ui.columns(2, |columns| {
-                    for (column, (folder, label)) in columns.iter_mut().zip([
+                ui.add_space(20.);
+                ui.horizontal(|ui| {
+                    let gap = 10.;
+                    let width = ((ui.available_width() - gap) * 0.5).max(1.);
+                    ui.spacing_mut().item_spacing.x = gap;
+                    for (folder, label) in [
                         (true, lang.ui_text("打开文件夹", "Open Folder")),
                         (false, lang.ui_text("打开文件", "Open File")),
-                    ]) {
-                        let button = egui::Button::new(RichText::new(label).color(if folder {
-                            p.accent_text
-                        } else {
-                            p.text_primary
-                        }))
-                        .truncate()
-                        .fill(if folder {
-                            p.selected_bg
-                        } else {
-                            p.surface_control
-                        })
-                        .stroke(Stroke::new(
-                            1.,
-                            if folder {
-                                p.selected_border
-                            } else {
-                                p.border_control
-                            },
-                        ));
-                        if column
-                            .add_sized([column.available_width(), 34.], button)
-                            .on_hover_text(label)
-                            .clicked()
-                        {
+                    ] {
+                        if welcome_action_button(ui, p, label, folder, width).clicked() {
                             self.open_dialog(folder);
                         }
                     }
                 });
             });
             if recent_count > 0 {
-                ui.add_space(16.);
-                theme::section_title(ui, p, lang.ui_text("继续阅读", "Continue reading"));
+                ui.add_space(28.);
+                ui.horizontal(|ui| {
+                    ui.add_space(10.);
+                    ui.label(
+                        RichText::new(lang.ui_text("继续阅读", "Continue reading"))
+                            .size(12.)
+                            .color(p.text_muted),
+                    );
+                });
+                ui.add_space(4.);
+                ui.spacing_mut().item_spacing.y = 2.;
                 let mut open = None;
                 for book in self.session.recent_books().take(recent_count) {
                     let name = file_name(&book.root);
-                    let caption = if book.chapter.as_os_str().is_empty() {
-                        name.into_owned()
+                    let chapter = if book.chapter.as_os_str().is_empty() {
+                        None
                     } else {
-                        format!("{name}   ·   {}", file_name(&book.chapter))
+                        Some(file_name(&book.chapter))
                     };
-                    let row = egui::Button::new(caption).truncate().right_text("");
-                    if ui
-                        .add_sized([ui.available_width(), 28.], row)
-                        .on_hover_text(book.root.display().to_string())
-                        .clicked()
+                    if welcome_recent_row(
+                        ui,
+                        p,
+                        &name,
+                        chapter.as_deref(),
+                        &book.root.display().to_string(),
+                    )
+                    .clicked()
                     {
                         open = Some(book.root.clone());
                     }
@@ -364,4 +395,118 @@ impl Viewer {
             }
         });
     }
+}
+
+fn welcome_action_button(
+    ui: &mut egui::Ui,
+    p: Palette,
+    label: &str,
+    primary: bool,
+    width: f32,
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 36.), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    if ui.is_rect_visible(rect) {
+        let hovered = response.hovered();
+        let active = response.is_pointer_button_down_on();
+        let (fill, text_color) = if primary {
+            let fg = theme::on_accent(p.accent);
+            let bg = if active {
+                p.accent.lerp_to_gamma(fg, 0.18)
+            } else if hovered {
+                p.accent.lerp_to_gamma(fg, 0.10)
+            } else {
+                p.accent
+            };
+            (bg, fg)
+        } else {
+            let bg = if active {
+                p.active_bg
+            } else if hovered {
+                p.hover_bg
+            } else {
+                p.surface_popup
+            };
+            (bg, p.text_primary)
+        };
+        ui.painter().rect_filled(rect, 8., fill);
+        let mut job = egui::text::LayoutJob::simple_singleline(
+            label.to_owned(),
+            egui::FontId::proportional(13.5),
+            text_color,
+        );
+        job.wrap = egui::text::TextWrapping::truncate_at_width((width - 20.).max(1.));
+        let galley = ui.painter().layout_job(job);
+        let pos = pos2(
+            (rect.center().x - galley.size().x * 0.5).round(),
+            (rect.center().y - galley.size().y * 0.5).round(),
+        );
+        ui.painter().galley(pos, galley, text_color);
+    }
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(label)
+}
+
+fn welcome_recent_row(
+    ui: &mut egui::Ui,
+    p: Palette,
+    name: &str,
+    chapter: Option<&str>,
+    tooltip: &str,
+) -> egui::Response {
+    let width = ui.available_width().max(40.);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 34.), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name));
+    if ui.is_rect_visible(rect) {
+        let hovered = response.hovered();
+        let active = response.is_pointer_button_down_on();
+        if active {
+            ui.painter().rect_filled(rect, 8., p.active_bg);
+        } else if hovered {
+            ui.painter().rect_filled(rect, 8., p.hover_bg);
+        }
+        let mut job = egui::text::LayoutJob::default();
+        job.append(
+            name,
+            0.0,
+            egui::TextFormat {
+                font_id: egui::FontId::proportional(13.5),
+                color: p.text_primary,
+                ..Default::default()
+            },
+        );
+        if let Some(chapter) = chapter {
+            job.append(
+                &format!("  ·  {chapter}"),
+                0.0,
+                egui::TextFormat {
+                    font_id: egui::FontId::proportional(12.5),
+                    color: if hovered {
+                        p.text_secondary
+                    } else {
+                        p.text_muted
+                    },
+                    ..Default::default()
+                },
+            );
+        }
+        job.wrap = egui::text::TextWrapping::truncate_at_width((width - 34.).max(1.));
+        let galley = ui.painter().layout_job(job);
+        let pos = pos2(
+            rect.left() + 10.,
+            (rect.center().y - galley.size().y * 0.5).round(),
+        );
+        ui.painter().galley(pos, galley, p.text_primary);
+
+        let chevron_color = if hovered { p.accent_text } else { p.text_muted };
+        let c = pos2(rect.right() - 12., rect.center().y);
+        ui.painter().add(egui::Shape::line(
+            vec![c + vec2(-2., -3.5), c + vec2(1.5, 0.), c + vec2(-2., 3.5)],
+            Stroke::new(1.3, chevron_color),
+        ));
+    }
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(tooltip)
 }

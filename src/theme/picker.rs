@@ -9,9 +9,9 @@ use eframe::egui::{
 };
 
 const PAPER: Color32 = rgb(0xfbf8f2);
-const INK: Color32 = rgb(0x182335);
-const BLUE: Color32 = rgb(0x103968);
-const LINE: Color32 = rgb(0xd8d3cb);
+const INK: Color32 = rgb(0x26201a);
+const ACCENT: Color32 = rgb(0x9e580e);
+const LINE: Color32 = rgb(0xded8ce);
 
 /// A single seamless relief map is shared by the swatches and the native reader.
 /// Light/dark grains blend with the preset's own surface color.
@@ -190,8 +190,8 @@ fn picker_button(label: &str, active: bool) -> Button<'static> {
             .size(14.),
     )
     .min_size(vec2(30., 30.))
-    .fill(if active { BLUE } else { PAPER })
-    .stroke(Stroke::new(1., if active { BLUE } else { LINE }))
+    .fill(if active { ACCENT } else { PAPER })
+    .stroke(Stroke::new(1., if active { ACCENT } else { LINE }))
     .corner_radius(6)
 }
 
@@ -297,13 +297,13 @@ fn card(ui: &mut Ui, mode: ThemeMode, lang: Language, selected: bool, size: Vec2
         9,
         Stroke::new(
             if selected || focused { 2. } else { 1. },
-            if selected || focused { BLUE } else { LINE },
+            if selected || focused { ACCENT } else { LINE },
         ),
         StrokeKind::Inside,
     );
     if selected {
         let pos = rect.right_top() + vec2(-12., 12.);
-        painter.circle_filled(pos, 9., BLUE);
+        painter.circle_filled(pos, 9., ACCENT);
         let tick = Stroke::new(1.8, Color32::WHITE);
         painter.line_segment([pos + vec2(-4., 0.), pos + vec2(-1., 3.)], tick);
         painter.line_segment([pos + vec2(-1., 3.), pos + vec2(4., -3.)], tick);
