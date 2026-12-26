@@ -192,17 +192,26 @@ impl Viewer {
             // Cocoa merges filters and has no unrestricted filter choice.
             // Use a descriptive title there so extensionless datasets stay selectable.
             #[cfg(target_os = "macos")]
-            let path = dialog
-                .set_title(lang.text(
-                    "打开影像（.cbz、.zip、.cb7、.7z、.cbr、.rar、.cbt、.tar、.svs、.kfb、.tiff、.dcm、.jpg、.png、.webp 等）",
-                    "Open Image (.cbz, .zip, .cb7, .7z, .cbr, .rar, .cbt, .tar, .svs, .kfb, .tiff, .dcm, .jpg, .png, .webp, and more)",
-                ))
-                .pick_file();
+            let path = {
+                let examples = [
+                    crate::picture::EXTENSIONS,
+                    comic::ARCHIVES,
+                    &["svs", "kfb", "tiff", "dcm"],
+                ]
+                .concat();
+                dialog
+                    .set_title(lang.format(
+                        "打开影像（{0} 等）",
+                        "Open Image ({0}, and more)",
+                        &[format!(".{}", examples.join(", ."))],
+                    ))
+                    .pick_file()
+            };
             #[cfg(not(target_os = "macos"))]
             let path = {
                 let supported = [
                     WSI_EXTENSIONS,
-                    &["jpg", "jpeg", "png", "webp"],
+                    crate::picture::EXTENSIONS,
                     &["dcm", "dicom", "ima"],
                     comic::ARCHIVES,
                 ]
@@ -211,7 +220,7 @@ impl Viewer {
                     .set_title(lang.text("打开影像", "Open Image"))
                     .add_filter(lang.text("影像文件", "Image Files"), &supported)
                     .add_filter(lang.text("全片切片", "Whole Slide Images"), WSI_EXTENSIONS)
-                    .add_filter("JPEG / PNG / WebP", &["jpg", "jpeg", "png", "webp"])
+                    .add_filter(crate::picture::LABEL, crate::picture::EXTENSIONS)
                     .add_filter(
                         "CBZ / ZIP / CB7 / 7Z / CBR / RAR / CBT / TAR",
                         comic::ARCHIVES,

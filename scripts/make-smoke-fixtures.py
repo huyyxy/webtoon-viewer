@@ -3,6 +3,7 @@
 import argparse
 import io
 from pathlib import Path
+import shutil
 import struct
 
 import numpy as np
@@ -216,6 +217,8 @@ def write_kfb(out, extension, codec, compression):
 
 
 def write_rasters(out):
+    Image.new("RGB", (3, 2), (12, 34, 56)).save(out / "rgb.bmp")
+    shutil.copyfile(Path(__file__).resolve().parents[1] / "tests/fixtures/primary.heic", out / "primary.heic")
     exif = Image.Exif()
     exif[274] = 6
     Image.new("RGB", (3, 2), "white").save(out / "rotated.jpeg", exif=exif)

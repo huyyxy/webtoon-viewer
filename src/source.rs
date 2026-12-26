@@ -85,10 +85,13 @@ fn open_document(path: &Path, mode: FolderMode, cancelled: impl Fn() -> bool) ->
         }
         return comic::Book::scan(path, &cancelled)?
             .map(Document::Comic)
-            .context(Text::pair(
-                "未找到 PNG、JPEG 或 WebP 漫画页",
-                "No PNG, JPEG or WebP comic pages found",
-            ));
+            .with_context(|| {
+                Text::template(
+                    "未找到 {0} 漫画页",
+                    "No {0} comic pages found",
+                    &[crate::picture::LABEL.to_owned()],
+                )
+            });
     }
     if !metadata.is_file() {
         bail!(Text::pair(

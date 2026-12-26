@@ -6,6 +6,8 @@ Webtoon Viewer is an offline vertical comic reader for macOS and Windows. Drop a
 
 ## Supported comic formats
 
+You can open PNG, JPG/JPEG, WebP, BMP and HEIC/HEIF images individually or mix them in chapter folders and archives. For HEIC/HEIF, the reader displays only the HEVC-encoded primary still image. Each file counts as one page. The reader skips additional photos, depth maps, animations and Live Photo videos.
+
 The reader supports password-protected ZIP, CBZ, 7Z, CB7, RAR and CBR files, along with plain TAR and CBT files. All eight extensions work without an external extractor. Open one archive as a chapter or mix archives and chapter folders in a single book.
 
 | Archive family | Standard extension | Comic extension | How it opens |
@@ -25,7 +27,7 @@ When software gets translated, the major languages of wealthier countries often 
 
 ## Comic folder structure
 
-A chapter can be one long image or a mix of PNG, JPG/JPEG and WebP pages. For an unpacked chapter, put the images directly in the chapter folder.
+A chapter can be one long image or several pages. For an unpacked chapter, put the images directly in the chapter folder.
 
 ```text
 Book/
@@ -77,11 +79,11 @@ Open the palette icon in the upper-right toolbar to choose from 14 appearance th
 
 | Input | Controls and coverage |
 | --- | --- |
-| Individual JPEG, PNG or static WebP | Scroll to zoom, drag to pan and hover to inspect pixels. PNG supports binary, class and instance masks. Grayscale and indexed images retain the original sample IDs. Aura RGB instance IDs use `R × 256 + G`, with `B` as the class. |
+| Individual JPEG, PNG, static WebP, BMP or HEIC/HEIF | Scroll to zoom, drag to pan and hover to inspect pixels. PNG supports binary, class and instance masks. Grayscale and indexed PNGs retain the original sample IDs. Aura RGB instance IDs use `R × 256 + G`, with `B` as the class. |
 | Whole-slide images | Open the slide entry file and keep MRXS, VMS or VMU companion files in their relative locations. Tiles load on demand. Scroll to zoom, drag to pan or click the overview to navigate. |
 | Grayscale DICOM | Open a file or a study folder. Select a series, phase or echo in the sidebar. Scroll through slices and right-drag to adjust window and level. |
 
-In these viewing modes, double-click the canvas or press **F** to fit the image. For individual JPEG, PNG and static WebP images over 16,777,216 pixels, the viewer prepares a window-sized preview first. Non-interlaced PNGs and many WebP images appear in strips. Zoom in or move the pointer over the image and pause to request original detail and inspect exact pixels. The viewer automatically reduces preview resolution and cache sizes on lower-spec computers. Previews are cached only in memory.
+In these viewing modes, double-click the canvas or press **F** to fit the image. For individual images over 16,777,216 pixels, the viewer prepares a window-sized preview first. Non-interlaced PNGs and many WebP images appear in strips. Zoom in or move the pointer over the image and pause to request original detail and inspect exact pixels. The viewer automatically reduces preview resolution and cache sizes on lower-spec computers. Previews are cached only in memory.
 
 Full-resolution viewing supports up to 67,108,864 pixels and 256 MiB of decoded samples. Some larger images can open in preview-only mode, indicated by **Preview** in the status bar. See [format coverage](docs/compatibility.md) for limits, slide samples and DICOM transfer syntaxes.
 

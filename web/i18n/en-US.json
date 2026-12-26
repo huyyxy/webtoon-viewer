@@ -2,7 +2,7 @@
   "name": "English (US)",
   "downloads": "Desktop downloads",
   "lead": "Drop in a comic. Pick up where you left off.",
-  "details": "Open folders and unencrypted, single-volume archives without unpacking them. Scroll through PNG, JPEG and WebP pages in natural filename order. Come back to the exact spot you left off.",
+  "details": "Open folders and unencrypted, single-volume archives without unpacking them. Scroll through PNG, JPEG, WebP, BMP and HEIC/HEIF pages in natural filename order. Come back to the exact spot you left off.",
   "choose": "Choose your platform",
   "chapter": "Chapter {n}",
   "guidance": "Choose the installer for your operating system and processor.",

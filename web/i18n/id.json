@@ -2,7 +2,7 @@
   "name": "Bahasa Indonesia",
   "downloads": "Unduh aplikasi desktop",
   "lead": "Buka arsip komik dan langsung baca.",
-  "details": "Gambar PNG, JPEG, dan WebP ditampilkan bersambung dengan lebar yang sama, mengikuti urutan alami nama berkas. Saat dibuka kembali, komik berlanjut dari posisi baca terakhir.",
+  "details": "Gambar PNG, JPEG, WebP, BMP, dan HEIC/HEIF ditampilkan bersambung dengan lebar yang sama, mengikuti urutan alami nama berkas. Saat dibuka kembali, komik berlanjut dari posisi baca terakhir.",
   "choose": "Pilih platform",
   "chapter": "Bab {n}",
   "guidance": "Pilih penginstal yang sesuai dengan sistem operasi dan prosesor Anda.",

@@ -8,6 +8,7 @@ mod comic;
 mod dicom;
 mod i18n;
 mod navigator;
+mod picture;
 mod raster;
 mod render;
 mod source;

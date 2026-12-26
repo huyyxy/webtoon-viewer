@@ -43,7 +43,8 @@ impl Viewer {
                 ))
             } else {
                 item.on_hover_text(format!(
-                    "CBZ / ZIP / CB7 / 7Z / CBR / RAR / CBT / TAR · JPEG / PNG / WebP / DICOM / {}",
+                    "CBZ / ZIP / CB7 / 7Z / CBR / RAR / CBT / TAR · {} / DICOM / {}",
+                    crate::picture::LABEL,
                     crate::source::WSI_EXTENSIONS.join(" / ")
                 ))
             };

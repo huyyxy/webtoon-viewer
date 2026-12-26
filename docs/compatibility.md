@@ -15,13 +15,14 @@ The desktop **Open Folder** action, folder drops and startup directory arguments
 
 | Input or condition | Current behavior |
 | --- | --- |
-| Chapter layout | PNG, JPG/JPEG and WebP pages can be mixed. Extensions are case-insensitive. Hidden entries whose names begin with a dot are skipped. A chapter can consist of one tall image. TIFF uses the slide viewer through **Open File**. |
+| Chapter layout | Folders and archives can mix `.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp`, `.heic` and `.heif` pages. Extensions are case-insensitive. Hidden entries whose names begin with a dot are skipped. A chapter can consist of one tall image. TIFF uses the slide viewer through **Open File**. |
+| HEIC/HEIF | The built-in `heifer` decoder reads the HEVC-encoded primary still image, both as a standalone file and as one comic page. Other photos, depth maps and animation frames do not appear as pages. Live Photo video playback and AVIF are unsupported. |
 | Ordering | Chapters and pages are sorted by filename, comparing runs of ASCII digits numerically. If the book contains chapter folders or archives, loose images in its root are skipped. |
-| All archives | Nested PNG, JPEG and WebP entries are ordered naturally by path component. Each image file is limited to 256 MiB after extraction, before image decoding. |
+| All archives | Nested pages are ordered naturally by path component. Each image file is limited to 256 MiB after extraction, before image decoding. |
 | 7Z/CB7, RAR/CBR and TAR/CBT | The total declared uncompressed size is limited to 8 GiB, including non-image entries. Encoded images are cached in a temporary file until the chapter is closed or replaced. |
 | Comic decode budget | Up to 67,108,864 pixels and 256 MiB of decoded samples per source page. The reader keeps one decoded source page and paints bands around the viewport. A failed page displays its filename and error in place. |
 | Display resolution | The layout uses the oriented source dimensions. Bands from images wider than 2,048 pixels are downsampled for display, including at the Actual Size layout width. |
-| Single-image budget | JPEG, PNG and static WebP support full resolution up to 67,108,864 pixels and 256 MiB of decoded samples. JPEG and WebP inputs are capped at 256 MiB per file. |
+| Single-image budget | JPEG, PNG, static WebP, BMP and HEIC/HEIF support full resolution up to 67,108,864 pixels and 256 MiB of decoded samples. JPEG, WebP, BMP and HEIC/HEIF inputs are capped at 256 MiB per file. |
 | DICOM budget | A single DICOM frame is limited to 16,777,216 pixels. The DICOM object size limit is 384 MiB. |
 | Bookmarks | Stored under `~/Library/Application Support/webtoon-viewer/session.toml` on macOS or `%LOCALAPPDATA%\webtoon-viewer\session.toml` on Windows. The key is the opened root path. For an archived chapter, the bookmark includes the full page path inside the archive and the relative position within that page. Moving or renaming the book changes that key. |
 
@@ -29,7 +30,7 @@ Run `cargo test --locked` to check mixed formats, a 105-page chapter, mixed fold
 
 ## Large individual images
 
-The original single-image path handles up to 16,777,216 pixels. Larger images use a background worker and a preview in original image coordinates. JPEG previews use reduced decoding where available and honor EXIF orientation. Non-interlaced PNGs stream in rows, including 16-bit, grayscale and indexed data. Static WebP uses the bundled libwebp decoder with incremental input and scaling. Interlaced PNGs and some JPEGs need a full decode before the first preview.
+The original single-image path handles up to 16,777,216 pixels. Larger images use a background worker and a preview in original image coordinates. JPEG previews use reduced decoding where available and honor EXIF orientation. Non-interlaced PNGs stream in rows, including 16-bit, grayscale and indexed data. Static WebP uses the bundled libwebp decoder with incremental input and scaling. BMP, HEIC/HEIF, interlaced PNGs and some JPEGs need a full decode before the first preview.
 
 At most one original is decoded at a time. The viewer can retain RGB(A)8 PNG pixels during the initial pass on a higher-memory device. Otherwise, zooming, requesting a mask or hovering to inspect a pixel can require a second decode. The viewer uploads only visible detail tiles and uses the preview until those tiles arrive. Exact pixel values and mask IDs always come from the original. The 256 MiB sample budget excludes codec workspace, original mask IDs, display textures and other application memory.
 
@@ -46,7 +47,7 @@ Run `webtoon-viewer --inspect-preview FILE` or `webtoon-viewer --inspect-preview
 
 ## Inherited imaging coverage
 
-The following sample-specific observations come from the upstream BitPath Viewer baseline on Apple Silicon with macOS 26.5 (package 0.1.0, with the DX check on 0.1.1). The [current smoke suite](../scripts/smoke.py) includes generated fixtures for JPEG orientation, WebP alpha, PNG masks, grayscale DICOM and slide tiles.
+The following sample-specific observations come from the upstream BitPath Viewer baseline on Apple Silicon with macOS 26.5 (package 0.1.0, with the DX check on 0.1.1). The [current smoke suite](../scripts/smoke.py) checks BMP colors, primary image selection in a two-image HEIC file, JPEG orientation, WebP alpha, PNG masks, grayscale DICOM and slide tiles.
 
 ## Whole-slide images
 

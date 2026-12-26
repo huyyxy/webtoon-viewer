@@ -1,13 +1,13 @@
 //! The source worker owns all decoders. Preview rows are in display orientation,
 //! while the camera and inspection always use full-resolution coordinates.
 use super::{Metadata, Pixels, Raster, png_rows, read_samples, webp};
-use crate::i18n::Text;
+use crate::{
+    i18n::Text,
+    picture::{self, Format},
+};
 use anyhow::{Context, Result, ensure};
 use eframe::egui;
-use image::{
-    DynamicImage, GenericImageView, ImageDecoder, ImageFormat, ImageReader, RgbaImage,
-    metadata::Orientation,
-};
+use image::{DynamicImage, GenericImageView, ImageDecoder, RgbaImage, metadata::Orientation};
 use std::{
     collections::VecDeque,
     fs::File,
@@ -88,7 +88,7 @@ pub struct Key {
     bytes: u64,
     modified: Option<SystemTime>,
     size: Size,
-    format: ImageFormat,
+    format: Format,
 }
 impl Key {
     pub fn detail(&self, cancelled: &dyn Fn() -> bool) -> Result<Raster> {
@@ -110,13 +110,11 @@ pub struct Source {
 pub fn probe(path: &Path) -> Result<Option<Source>> {
     let file = File::open(path)?;
     let stat = file.metadata()?;
-    let reader = ImageReader::new(BufReader::new(file)).with_guessed_format()?;
-    let Some(format @ (ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP)) = reader.format()
-    else {
+    let Some((format, reader)) = picture::reader(BufReader::new(file))? else {
         return Ok(None);
     };
-    // image's JPEG constructor buffers the compressed file before returning dimensions.
-    if format != ImageFormat::Png {
+    // The JPEG constructor may buffer the complete input before returning dimensions.
+    if format != Format::Png {
         ensure!(stat.len() <= 256 << 20, BUDGET);
     }
     let mut decoder = reader.into_decoder()?;
@@ -136,7 +134,7 @@ pub fn probe(path: &Path) -> Result<Option<Source>> {
     metadata.add("原始尺寸", "Stored dimensions", format!("{w} × {h} px"));
     let mut rows = false;
     let mut rgb8 = false;
-    if format != ImageFormat::Png {
+    if format != Format::Png {
         let color = decoder.color_type();
         metadata.add("解码像素", "Decoded pixels", format!("{color:?}"));
         metadata.add(
@@ -169,7 +167,7 @@ pub fn probe(path: &Path) -> Result<Option<Source>> {
     if let Ok(Some(profile)) = decoder.icc_profile() {
         metadata.add("ICC 配置", "ICC profile", format!("{} B", profile.len()));
     }
-    let orientation = if format == ImageFormat::Jpeg {
+    let orientation = if format == Format::Jpeg {
         decoder.orientation()?
     } else {
         Orientation::NoTransforms
@@ -202,7 +200,7 @@ pub fn probe(path: &Path) -> Result<Option<Source>> {
 #[derive(Clone)]
 pub struct Strip {
     pub(super) size: Size,
-    pub(super) format: ImageFormat,
+    pub(super) format: Format,
     pub(super) target: Size,
     pub(super) y: u32,
     pub(super) pixels: Arc<egui::ColorImage>,
@@ -256,7 +254,7 @@ impl Source {
         let large = self.count() > SMALL;
         let mut image = if self.rgb8 {
             png_rows::full(&self.key.path, size, cancelled)?
-        } else if large && self.key.format == ImageFormat::WebP {
+        } else if large && self.key.format == Format::WebP {
             webp::decode(&self.key.path, size, size, cancelled, &mut |_, _| {})?.into()
         } else {
             DynamicImage::from_decoder(self.decoder)?
@@ -264,7 +262,7 @@ impl Source {
         ensure!(!cancelled(), "Cancelled");
         image.apply_orientation(self.orientation);
         ensure!(image.dimensions() == self.key.size, CHANGED);
-        let samples = if self.key.format == ImageFormat::Png && !self.rgb8 {
+        let samples = if self.key.format == Format::Png && !self.rgb8 {
             read_samples(
                 &self.key.path,
                 size,
@@ -331,9 +329,9 @@ impl Source {
             send(strip.clone());
             strips.push(strip);
         };
-        let cacheable = key.format != ImageFormat::Png || self.rgb8;
+        let cacheable = key.format != Format::Png || self.rgb8;
         let image = match key.format {
-            ImageFormat::Png if self.rows => {
+            Format::Png if self.rows => {
                 let keep = self.rgb8
                     && !budget.low
                     && self.can_detail()
@@ -345,12 +343,12 @@ impl Source {
                     samples: None,
                 }))
             }
-            ImageFormat::WebP => {
+            Format::WebP => {
                 webp::decode(&key.path, key.size, target, cancelled, &mut emit)?;
                 self.result(None)
             }
             _ => {
-                let reduced = if key.format == ImageFormat::Jpeg {
+                let reduced = if key.format == Format::Jpeg {
                     jpeg_preview(
                         &key,
                         self.decoder.dimensions(),
@@ -488,6 +486,35 @@ mod tests {
     use crate::{i18n::Language, raster::View, render::Camera, source::Plan};
 
     #[test]
+    fn standalone_bmp_and_heif_use_file_contents() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("image");
+        image::RgbImage::from_pixel(3, 2, image::Rgb([11, 22, 33]))
+            .save_with_format(&path, image::ImageFormat::Bmp)?;
+        let bmp = probe(&path)?.unwrap().full(&|| false)?;
+        assert_eq!(bmp.format, Format::Bmp);
+        assert_eq!(
+            bmp.original.unwrap().display.get_pixel(1, 1).0,
+            [11, 22, 33, 255]
+        );
+
+        let mut bytes = std::fs::read("tests/fixtures/primary.heic")?;
+        for (brand, format) in [(b"heic", Format::Heic), (b"mif1", Format::Heif)] {
+            bytes[8..12].copy_from_slice(brand);
+            std::fs::write(&path, &bytes)?;
+            let photo = probe(&path)?.unwrap().full(&|| false)?;
+            assert_eq!(photo.format, format);
+            assert_eq!(photo.size, (64, 48));
+            assert!(photo.original.unwrap().display.get_pixel(32, 24)[0] > 180);
+        }
+        std::fs::write(&path, &bytes[..32])?;
+        assert!(probe(&path).is_err());
+        std::fs::write(&path, b"\0\0\0\x18ftypisom")?;
+        assert!(probe(&path)?.is_none());
+        Ok(())
+    }
+
+    #[test]
     fn low_memory_preview_cache_and_actual_size_use_separate_pixels() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let file = dir.path().join("marker.png");
@@ -579,7 +606,7 @@ mod tests {
                 bytes: 9,
                 modified: Some(SystemTime::UNIX_EPOCH),
                 size: (8192, 8192),
-                format: ImageFormat::Png,
+                format: Format::Png,
             };
             cache.remember(
                 key.clone(),

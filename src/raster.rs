@@ -8,11 +8,12 @@ pub use load::{Budget, Cache, Key, Source, Strip, inspect_preview, probe};
 
 use crate::{
     i18n::{Language, Text},
+    picture::Format,
     render::{Camera, paint_texture},
 };
 use anyhow::{Result, ensure};
 use eframe::egui::{self, Color32, Rect};
-use image::{DynamicImage, GenericImageView, ImageFormat};
+use image::{DynamicImage, GenericImageView};
 use metadata::Metadata;
 use std::{
     collections::{BTreeSet, HashMap},
@@ -23,7 +24,7 @@ use std::{
 };
 
 pub struct Raster {
-    format: ImageFormat,
+    format: Format,
     size: (u32, u32),
     metadata: Metadata,
     original: Option<Arc<Pixels>>,
@@ -167,7 +168,7 @@ impl Raster {
         );
         if pixels.samples.is_some() {
             summary.push_str(&format!(" · value {}", pixels.id(x, y, false)));
-        } else if self.format == ImageFormat::Png {
+        } else if self.format == Format::Png {
             summary.push_str(&format!(
                 " · Aura ID {} class {}",
                 pixels.id(x, y, true),
@@ -240,7 +241,7 @@ impl View {
         for (zh, en, value) in &self.data.metadata.0 {
             crate::theme::kv_row(ui, palette, l.ui_text(zh, en), l.display(value.get(l)));
         }
-        if self.data.format == ImageFormat::Png
+        if self.data.format == Format::Png
             && (self.data.original.is_some()
                 || self.data.detail.is_some()
                 || self.mode != Mode::Original)
@@ -520,7 +521,14 @@ mod tests {
 
     #[test]
     fn raster_sidebar_shows_overview_only_while_image_is_clipped() {
-        for format in [ImageFormat::Jpeg, ImageFormat::Png, ImageFormat::WebP] {
+        for format in [
+            Format::Jpeg,
+            Format::Png,
+            Format::WebP,
+            Format::Bmp,
+            Format::Heic,
+            Format::Heif,
+        ] {
             let ctx = egui::Context::default();
             let mut view = View::new(Raster {
                 format,
@@ -559,7 +567,7 @@ mod tests {
         let mut view = View::new(Raster {
             size: (4, 1),
             detail: None,
-            format: ImageFormat::Png,
+            format: Format::Png,
             metadata: Metadata::default(),
             original: Some(Arc::new(Pixels {
                 display: image::RgbaImage::from_pixel(4, 1, image::Rgba([1, 2, 3, 128])).into(),

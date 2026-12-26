@@ -31,6 +31,9 @@ def main():
     args = parser.parse_args()
     root = args.fixture_dir
     exe = args.executable
+    run(exe, root / "rgb.bmp", ["Bmp · 3 × 2", "RGBA [12, 34, 56, 255]"])
+    # The primary image is the second item. The first measures 32 × 48.
+    run(exe, root / "primary.heic", ["Heic · 64 × 48", "center (32, 24) RGBA"])
     run(exe, root / "rotated.jpeg", ["Jpeg · 2 × 3", "Stored dimensions: 3 × 2 px", "EXIF orientation:", "Display dimensions: 2 × 3 px"])
     run(exe, root / "rgba.webp", ["WebP", "RGBA [1, 2, 3, 128]", "Decoded pixels: Rgba8"])
     run(exe, root / "rgba.png", ["RGBA [1, 2, 3, 128]", "Aura ID 258 class 3"])

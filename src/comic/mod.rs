@@ -8,9 +8,9 @@ mod windows_navigation;
 pub use session::{Bookmark, Session};
 pub use view::Reader;
 
-use crate::i18n::Text;
+use crate::{i18n::Text, picture};
 use anyhow::{Context, Result, ensure};
-use image::{DynamicImage, GenericImageView, ImageDecoder, ImageReader, RgbaImage};
+use image::{DynamicImage, GenericImageView, ImageDecoder, RgbaImage};
 use std::{
     cmp::Ordering,
     fs,
@@ -64,7 +64,7 @@ fn supported(path: &Path) -> bool {
     path.extension()
         .and_then(|x| x.to_str())
         .is_some_and(|ext| {
-            ["png", "jpg", "jpeg", "webp"]
+            picture::EXTENSIONS
                 .iter()
                 .any(|e| ext.eq_ignore_ascii_case(e))
         })
@@ -222,14 +222,10 @@ impl Decoder {
         } else {
             Box::new(BufReader::new(fs::File::open(path)?))
         };
-        let reader = ImageReader::new(input).with_guessed_format()?;
-        ensure!(
-            matches!(
-                reader.format(),
-                Some(image::ImageFormat::Jpeg | image::ImageFormat::Png | image::ImageFormat::WebP)
-            ),
-            Text::pair("不支持此图片格式", "Unsupported comic image format")
-        );
+        let (_, reader) = picture::reader(input)?.context(Text::pair(
+            "不支持此图片格式",
+            "Unsupported comic image format",
+        ))?;
         Ok(reader.into_decoder()?)
     }
 
@@ -402,6 +398,61 @@ impl Decoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bmp_and_primary_heif_pages_in_folders_and_archives() -> Result<()> {
+        use std::io::Write;
+
+        let temp = tempfile::tempdir()?;
+        let folder = temp.path().join("chapter");
+        fs::create_dir(&folder)?;
+        let mut zip = zip::ZipWriter::new(fs::File::create(temp.path().join("chapter.cbz"))?);
+        let mut tar = tar::Builder::new(fs::File::create(temp.path().join("chapter.cbt"))?);
+        let heif = fs::read("tests/fixtures/primary.heic")?;
+        let mut bmp = Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(3, 5, image::Rgb([12, 34, 56]))
+            .write_to(&mut bmp, image::ImageFormat::Bmp)?;
+        let files: [(&str, &[u8]); 5] = [
+            ("10.HeIf", &heif),
+            ("2.BMP", bmp.get_ref()),
+            ("1.heic", &heif),
+            ("11.heic", b"invalid"),
+            (".hidden.bmp", bmp.get_ref()),
+        ];
+        for (name, bytes) in files {
+            let path = folder.join(name);
+            fs::write(&path, bytes)?;
+            let member = format!("nested/{name}");
+            zip.start_file(&member, zip::write::SimpleFileOptions::default())?;
+            zip.write_all(bytes)?;
+            tar.append_path_with_name(path, member)?;
+        }
+        zip.finish()?;
+        tar.finish()?;
+
+        let book = Book::scan(temp.path(), &|| false)?.unwrap();
+        assert_eq!(book.chapters.len(), 3);
+        let mut decoder = Decoder::default();
+        for chapter in book.chapters {
+            let pages = decoder.pages(&chapter, || false)?;
+            assert_eq!(pages.len(), 4);
+            assert!(pages[3].error.is_some());
+            assert_eq!(pages[1].size, [3, 5]);
+            let band = decoder.band(&pages[1].path, pages[1].size, 1)?;
+            assert_eq!(band.dimensions(), (3, 2));
+            assert_eq!(band.get_pixel(0, 0).0, [12, 34, 56, 255]);
+            for page in [&pages[0], &pages[2]] {
+                assert!(page.error.is_none());
+                // The primary item is the red second image. The first is blue and 32 × 48.
+                assert_eq!(page.size, [64, 48]);
+                let band = decoder.band(&page.path, page.size, 0)?;
+                assert_eq!(band.dimensions(), (64, 48));
+                let [r, g, b, a] = band.get_pixel(32, 24).0;
+                assert!(r > 180 && g < 80 && b < 80 && a == 255);
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn damaged_archives_and_page_errors_use_the_selected_language() -> Result<()> {
