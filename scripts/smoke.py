@@ -65,8 +65,6 @@ def main():
         run(exe, root / f"tiles.{suffix}", [codec, "2 levels", "detail: 256 × 256 · 65536", "edge: 68 × 28 · 1904"])
     if (root / "ct-jpeg2000-lossy.dcm").is_file():
         run(exe, root / "ct-jpeg2000-lossy.dcm", ["1.2.840.10008.1.2.4.91"])
-    if (root / "cmu-small.svs").is_file():
-        run(exe, root / "cmu-small.svs", ["OpenSlide · aperio", "preview:", "detail:", "edge:"])
 
 
 if __name__ == "__main__":

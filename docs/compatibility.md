@@ -93,5 +93,3 @@ python -m pip install "pydicom>=3,<4" numpy pillow tifffile pylibjpeg pylibjpeg-
 python scripts/make-smoke-fixtures.py smoke-fixtures --lossy-jpeg2000
 python scripts/smoke.py "/path/to/webtoon-viewer" smoke-fixtures
 ```
-
-The [CI workflow](../.github/workflows/packages.yml) also downloads a checksum-pinned Aperio slide to exercise the bundled OpenSlide runtime.
