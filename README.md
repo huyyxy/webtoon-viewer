@@ -81,7 +81,9 @@ Open the palette icon in the upper-right toolbar to choose from 14 appearance th
 | Whole-slide images | Open the slide entry file and keep MRXS, VMS or VMU companion files in their relative locations. Tiles load on demand. Scroll to zoom, drag to pan or click the overview to navigate. |
 | Grayscale DICOM | Open a file or a study folder. Select a series, phase or echo in the sidebar. Scroll through slices and right-drag to adjust window and level. |
 
-In these viewing modes, double-click the canvas or press **F** to fit the image. Comic pages and individual images have separate decode limits. See [format coverage and known issues](docs/compatibility.md) for limits, slide samples and DICOM transfer syntaxes.
+In these viewing modes, double-click the canvas or press **F** to fit the image. For individual JPEG, PNG and static WebP images over 16,777,216 pixels, the viewer prepares a window-sized preview first. Non-interlaced PNGs and many WebP images appear in strips. Zoom in or move the pointer over the image and pause to request original detail and inspect exact pixels. The viewer automatically reduces preview resolution and cache sizes on lower-spec computers. Previews are cached only in memory.
+
+Full-resolution viewing supports up to 67,108,864 pixels and 256 MiB of decoded samples. Some larger images can open in preview-only mode, indicated by **Preview** in the status bar. See [format coverage](docs/compatibility.md) for limits, slide samples and DICOM transfer syntaxes.
 
 ## Run and package from source
 
@@ -117,6 +119,6 @@ Webtoon Viewer is licensed under the [MIT License](LICENSE). Bundled third-party
 
 ### Third-party components
 
-Packages bundle the [OpenSlide 4.0.1 runtime](https://github.com/openslide/openslide-bin/releases/tag/v4.0.1.2), its license notices, and corresponding source archives. Cargo pins the Rust dependencies in [Cargo.lock](Cargo.lock). Native components include CharLS for JPEG-LS, OpenJPEG for JPEG 2000, and Little CMS for color management.
+Packages bundle the [OpenSlide 4.0.1 runtime](https://github.com/openslide/openslide-bin/releases/tag/v4.0.1.2), its license notices, and corresponding source archives. Cargo pins the Rust dependencies in [Cargo.lock](Cargo.lock). Native components include libwebp for large static WebP images, CharLS for JPEG-LS, OpenJPEG for JPEG 2000, and Little CMS for color management.
 
 BitPath Sans SC is a subset of Noto Sans CJK SC Regular distributed under the [SIL Open Font License](assets/OFL-NotoSansCJK.txt). The KFB header and tile layouts come from Bitroc AI’s `bitpath` repository (`src-tauri/src/kfb.rs` at `b8232f0`).

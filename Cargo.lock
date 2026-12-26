@@ -1807,6 +1807,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "glob"
+version = "0.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0cc23270f6e1808e30a928bdc84dea0b9b4136a8bc82338574f23baf47bbd280"
+
+[[package]]
 name = "glow"
 version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2659,6 +2665,17 @@ dependencies = [
  "libc",
  "plain",
  "redox_syscall 0.9.5",
+]
+
+[[package]]
+name = "libwebp-sys"
+version = "0.14.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e9f5fb44f18054c7f3ceaab5c75ee33077edc79a25de3420eb8d7efda7b3de0e"
+dependencies = [
+ "cc",
+ "glob",
+ "pkg-config",
 ]
 
 [[package]]
@@ -4873,7 +4890,7 @@ dependencies = [
 
 [[package]]
 name = "webtoon-viewer"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -4888,10 +4905,13 @@ dependencies = [
  "eframe",
  "embed-resource",
  "image",
+ "jpeg-decoder",
  "jpeg2k",
  "kamadak-exif",
  "lcms2",
+ "libc",
  "libloading",
+ "libwebp-sys",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "png",

@@ -256,8 +256,27 @@ impl Viewer {
                         reader.receive(ctx, key, image);
                     }
                 }
-                Event::Raster(image) => {
-                    self.content = Content::Raster(Box::new(crate::raster::View::new(image)));
+                Event::RasterRows(strip, budget) => {
+                    if !matches!(self.content, Content::Raster(_)) {
+                        self.content = Content::Raster(Box::new(crate::raster::View::start(
+                            ctx, &strip, budget,
+                        )));
+                    }
+                    if let Content::Raster(view) = &mut self.content {
+                        view.receive(strip);
+                    }
+                }
+                Event::RasterTiles(batch) if ticket == self.ticket => {
+                    if let Content::Raster(view) = &mut self.content {
+                        view.tiles(ctx, batch);
+                    }
+                }
+                Event::Raster(image) if ticket == self.ticket => {
+                    if let Content::Raster(view) = &mut self.content {
+                        view.finish(image);
+                    } else {
+                        self.content = Content::Raster(Box::new(crate::raster::View::new(image)));
+                    }
                     self.loading = false;
                 }
                 Event::Slide(info) => {
@@ -362,6 +381,9 @@ impl Viewer {
                     }
                 }
                 Event::Failure(error) if ticket == self.ticket => {
+                    if ticket.view == 0 && matches!(self.content, Content::Raster(_)) {
+                        self.content = Content::Empty;
+                    }
                     if let Some(need) = error.downcast_ref::<comic::PasswordNeeded>() {
                         self.loading = false;
                         self.unlock = Some(Unlock {
@@ -468,6 +490,8 @@ impl Viewer {
                     .font(status_font.clone())
                     .color(p.text_secondary),
             );
+        } else if matches!(&self.content,Content::Raster(view) if view.preview_only()) {
+            ui.label(lang.ui_text("预览", "Preview"));
         } else if let Content::Exam(exam) = &self.content {
             ui.label(
                 RichText::new({
@@ -1020,7 +1044,13 @@ impl Viewer {
                 }
                 match &mut self.content {
                     Content::Raster(view) => {
-                        view.draw(&painter, &response, &self.camera, rect, lang)
+                        if let Some(plan) = view.draw(&painter, &response, &self.camera, rect, lang)
+                        {
+                            if matches!(plan, Plan::RasterDetail(_)) {
+                                self.loading = true;
+                            }
+                            self.ticket = self.worker.plan(plan);
+                        }
                     }
                     Content::Slide(slide) => {
                         if let (Some((image, _)), Some([w, h])) = (&slide.associated, size) {

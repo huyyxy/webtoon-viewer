@@ -81,7 +81,9 @@ Webtoon Viewer 是一款适用于 macOS 和 Windows 的离线条漫阅读器。�
 | 全视野切片 | 打开切片入口文件，保留 MRXS、VMS、VMU 配套文件的相对位置。按需加载图块，可滚轮缩放、拖动平移或点击全景图定位。 |
 | 灰阶 DICOM | 可打开文件或检查目录。在侧栏选择序列、时相或回波，滚轮翻层，右键拖动调节窗宽和窗位。 |
 
-在这些查看模式中，双击画布或按 **F** 可适应窗口。条漫与单图的解码上限不同，具体数值、切片样本和 DICOM 传输语法见[格式兼容性记录](docs/compatibility.md)。
+在这些查看模式中，双击画布或按 **F** 可适应窗口。单张 JPEG、PNG 和静态 WebP 超过 16,777,216 像素时，程序会先准备适合窗口的预览。常见的非交错 PNG 和 WebP 可分批显示。放大或移动鼠标后停留在图片上，可读取原图细节和精确像素值。低配置电脑会自动使用较小的预览和缓存，预览只缓存在内存中。
+
+原图读取上限为 67,108,864 像素，解码输出最多 256 MiB。部分更大的图片可以预览，底栏会显示“预览”。支持条件、切片样本和 DICOM 传输语法见[格式兼容性记录](docs/compatibility.md)。
 
 ## 从源码运行与打包
 
@@ -117,6 +119,6 @@ Webtoon Viewer 采用 [MIT 许可证](LICENSE)。随包分发的第三方组件�
 
 ### 第三方组件
 
-安装包包含 [OpenSlide 4.0.1 运行库](https://github.com/openslide/openslide-bin/releases/tag/v4.0.1.2)、许可声明和对应的源码归档。Rust 依赖版本由 [Cargo.lock](Cargo.lock) 锁定。原生组件包括用于 JPEG-LS 的 CharLS、用于 JPEG 2000 的 OpenJPEG，以及负责色彩管理的 Little CMS。
+安装包包含 [OpenSlide 4.0.1 运行库](https://github.com/openslide/openslide-bin/releases/tag/v4.0.1.2)、许可声明和对应的源码归档。Rust 依赖版本由 [Cargo.lock](Cargo.lock) 锁定。原生组件包括用于静态 WebP 大图的 libwebp、用于 JPEG-LS 的 CharLS、用于 JPEG 2000 的 OpenJPEG，以及负责色彩管理的 Little CMS。
 
 BitPath Sans SC 是 Noto Sans CJK SC Regular 的字体子集，按 [SIL 开源字体许可证](assets/OFL-NotoSansCJK.txt) 分发。KFB 文件头和图块的数据布局来自 Bitroc AI 的 `bitpath` 仓库（提交 `b8232f0` 中的 `src-tauri/src/kfb.rs`）。

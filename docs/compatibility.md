@@ -21,10 +21,28 @@ The desktop **Open Folder** action, folder drops and startup directory arguments
 | 7Z/CB7, RAR/CBR and TAR/CBT | The total declared uncompressed size is limited to 8 GiB, including non-image entries. Encoded images are cached in a temporary file until the chapter is closed or replaced. |
 | Comic decode budget | Up to 67,108,864 pixels and 256 MiB of decoded samples per source page. The reader keeps one decoded source page and paints bands around the viewport. A failed page displays its filename and error in place. |
 | Display resolution | The layout uses the oriented source dimensions. Bands from images wider than 2,048 pixels are downsampled for display, including at the Actual Size layout width. |
-| Single-image and DICOM budgets | An individual raster image or a single DICOM frame is limited to 16,777,216 pixels. The DICOM object size limit is 384 MiB. |
+| Single-image budget | JPEG, PNG and static WebP support full resolution up to 67,108,864 pixels and 256 MiB of decoded samples. JPEG and WebP inputs are capped at 256 MiB per file. |
+| DICOM budget | A single DICOM frame is limited to 16,777,216 pixels. The DICOM object size limit is 384 MiB. |
 | Bookmarks | Stored under `~/Library/Application Support/webtoon-viewer/session.toml` on macOS or `%LOCALAPPDATA%\webtoon-viewer\session.toml` on Windows. The key is the opened root path. For an archived chapter, the bookmark includes the full page path inside the archive and the relative position within that page. Moving or renaming the book changes that key. |
 
 Run `cargo test --locked` to check mixed formats, a 105-page chapter, mixed folder/archive ordering, resuming within a nested archive page, DICOM-first folder routing, gap-free layout, cursor-centered wheel zoom and reading position after a restart or resize. These tests exercise reader logic and simulated GUI input. The packaged executable checks below exercise the single-image and pathology readers.
+
+## Large individual images
+
+The original single-image path handles up to 16,777,216 pixels. Larger images use a background worker and a preview in original image coordinates. JPEG previews use reduced decoding where available and honor EXIF orientation. Non-interlaced PNGs stream in rows, including 16-bit, grayscale and indexed data. Static WebP uses the bundled libwebp decoder with incremental input and scaling. Interlaced PNGs and some JPEGs need a full decode before the first preview.
+
+At most one original is decoded at a time. The viewer can retain RGB(A)8 PNG pixels during the initial pass on a higher-memory device. Otherwise, zooming, requesting a mask or hovering to inspect a pixel can require a second decode. The viewer uploads only visible detail tiles and uses the preview until those tiles arrive. Exact pixel values and mask IDs always come from the original. The 256 MiB sample budget excludes codec workspace, original mask IDs, display textures and other application memory.
+
+| Resource | Up to 8 GiB of RAM or 4 logical CPUs | Other devices |
+| --- | ---: | ---: |
+| Maximum preview long edge | 1,280 px | 1,920 px |
+| In-process preview cache | 12 MiB | 32 MiB |
+| Detail texture cache | 32 MiB | 96 MiB |
+| Maximum detail tiles per batch | 2 | 4 |
+
+Beyond the full-resolution budget, the viewer can still preview non-interlaced PNGs, supported sequential JPEGs and lossy WebP without alpha, up to 268,435,456 source pixels and 1,048,576 pixels per side, subject to codec limits. The status bar shows **Preview** when original pixels are unavailable. The preview cache uses the source path, dimensions, format, length, modification time and requested preview size. It disappears on exit.
+
+Run `webtoon-viewer --inspect-preview FILE` or `webtoon-viewer --inspect-preview-low FILE` to time the standard or reduced preview in a fresh process. Timings include header parsing and preparing the first and last preview rows for upload. They exclude GPU presentation. `--inspect FILE` exercises full-resolution decoding and center-pixel inspection.
 
 ## Inherited imaging coverage
 

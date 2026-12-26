@@ -21,6 +21,18 @@ use std::path::PathBuf;
 fn main() -> anyhow::Result<()> {
     let mut args = std::env::args_os().skip(1);
     let first = args.next();
+    if matches!(
+        first.as_ref().and_then(|s| s.to_str()),
+        Some("--inspect-preview" | "--inspect-preview-low")
+    ) {
+        let low = first
+            .as_deref()
+            .is_some_and(|arg| arg == "--inspect-preview-low");
+        let path = args
+            .next()
+            .ok_or_else(|| anyhow::anyhow!("Missing image path"))?;
+        return raster::inspect_preview(&PathBuf::from(path), low);
+    }
     if first.as_deref().is_some_and(|arg| arg == "--inspect") {
         let path = args
             .next()

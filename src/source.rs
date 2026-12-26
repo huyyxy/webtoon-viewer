@@ -1,5 +1,5 @@
 use crate::{comic, i18n::Text};
-use crate::{dicom, wsi};
+use crate::{dicom, raster, wsi};
 use anyhow::{Context, Result, bail};
 use eframe::egui;
 use image::RgbaImage;
@@ -29,6 +29,8 @@ impl Selection {
 }
 
 pub enum Plan {
+    RasterDetail(raster::Key),
+    RasterTiles(raster::TileRequest),
     Chapter(PathBuf, Option<String>),
     Bands(Vec<(comic::Band, PathBuf, [u32; 2])>),
     Tiles(Vec<wsi::Tile>),
@@ -50,7 +52,7 @@ pub enum FolderMode {
 
 enum Document {
     Comic(comic::Book),
-    Raster(crate::raster::Raster),
+    Raster(raster::Source),
     Slide(wsi::Slide),
     Exam(Arc<dicom::Catalog>),
 }
@@ -104,7 +106,7 @@ fn open_document(path: &Path, mode: FolderMode, cancelled: impl Fn() -> bool) ->
     if let Some(slide) = wsi::Slide::probe(path)? {
         return Ok(Document::Slide(slide));
     }
-    if let Some(image) = crate::raster::open(path)? {
+    if let Some(image) = raster::probe(path)? {
         return Ok(Document::Raster(image));
     }
     dicom::catalog(path, cancelled)
@@ -133,7 +135,9 @@ pub enum Event {
     Comic(comic::Book),
     Pages(Vec<comic::Page>),
     Band(comic::Band, Result<RgbaImage>),
-    Raster(crate::raster::Raster),
+    Raster(raster::Raster),
+    RasterRows(raster::Strip, raster::Budget),
+    RasterTiles(raster::TileBatch),
     Slide(wsi::Info),
     Exam(Arc<dicom::Catalog>),
     Preview(Result<RgbaImage>),
@@ -214,6 +218,7 @@ fn run(inbox: &Inbox, tx: &mpsc::SyncSender<(Ticket, Event)>, ctx: &egui::Contex
     let mut current_source = 0;
     let mut doc = None;
     let mut frames = FrameCache::default();
+    let mut previews = raster::Cache::default();
     loop {
         let (ticket, mode, path, plan) = {
             let pending = inbox.latest.lock().unwrap();
@@ -263,7 +268,14 @@ fn run(inbox: &Inbox, tx: &mpsc::SyncSender<(Ticket, Event)>, ctx: &egui::Contex
                     doc = Some(Document::Slide(slide));
                 }
                 Ok(Document::Comic(book)) => send(Event::Comic(book), false),
-                Ok(Document::Raster(image)) => send(Event::Raster(image), false),
+                Ok(Document::Raster(source)) => {
+                    let budget = raster::Budget::for_window(ctx);
+                    let result =
+                        source.load(budget, &mut previews, &|| cancelled(false), |strip| {
+                            send(Event::RasterRows(strip, budget), false)
+                        });
+                    send(result.map_or_else(Event::Failure, Event::Raster), false);
+                }
                 Ok(Document::Exam(exam)) => {
                     send(Event::Exam(exam.clone()), false);
                     doc = Some(Document::Exam(exam));
@@ -275,6 +287,16 @@ fn run(inbox: &Inbox, tx: &mpsc::SyncSender<(Ticket, Event)>, ctx: &egui::Contex
             continue;
         }
         match (doc.as_mut(), plan) {
+            (_, Some(Plan::RasterDetail(key))) => {
+                let result = key.detail(&|| cancelled(true));
+                send(result.map_or_else(Event::Failure, Event::Raster), true);
+            }
+            (_, Some(Plan::RasterTiles(request))) => {
+                send(
+                    Event::RasterTiles(request.prepare(|| cancelled(true))),
+                    true,
+                );
+            }
             (_, Some(Plan::Chapter(path, password))) => {
                 decoder = comic::Decoder::default();
                 match decoder.open_pages(&path, password, || cancelled(true)) {
@@ -466,7 +488,7 @@ pub fn inspect(path: &Path) -> Result<()> {
                 println!("{name}: {}", summary(&slide.associated(name)?));
             }
         }
-        Document::Raster(image) => println!("{}", image.inspect()),
+        Document::Raster(source) => println!("{}", source.full(&|| false)?.inspect()),
         Document::Exam(exam) => {
             let mut decoder = dicom::Decoder::default();
             let mut failure = None;

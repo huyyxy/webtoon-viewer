@@ -6,22 +6,22 @@ from pathlib import Path
 import subprocess
 
 
-def run(executable, source, expected, success=True):
+def run(executable, source, expected, success=True, mode="--inspect"):
     proc = subprocess.run(
-        [str(executable.resolve()), "--inspect", str(source.resolve())],
+        [str(executable.resolve()), mode, str(source.resolve())],
         capture_output=True, text=True, encoding="utf-8", timeout=45,
         env={**os.environ, "RUST_BACKTRACE": "1"},
     )
     output = proc.stdout + proc.stderr
     if proc.returncode != 0 and success or proc.returncode == 0 and not success:
-        raise RuntimeError(output)
+        raise RuntimeError(f"{mode} {source.name} failed:\n{output}")
     cursor = 0
     for value in expected:
         cursor = output.find(value, cursor)
         if cursor < 0:
-            raise AssertionError(f"{source.name} missing {value!r}:\n{output}")
+            raise AssertionError(f"{mode} {source.name} missing {value!r}:\n{output}")
         cursor += len(value)
-    print(f"{source.name}: pass")
+    print(f"{mode} {source.name}: pass")
 
 
 def main():
@@ -34,6 +34,16 @@ def main():
     run(exe, root / "rotated.jpeg", ["Jpeg · 2 × 3", "Stored dimensions: 3 × 2 px", "EXIF orientation:", "Display dimensions: 2 × 3 px"])
     run(exe, root / "rgba.webp", ["WebP", "RGBA [1, 2, 3, 128]", "Decoded pixels: Rgba8"])
     run(exe, root / "rgba.png", ["RGBA [1, 2, 3, 128]", "Aura ID 258 class 3"])
+    for name, fmt, size, details in [
+        ("large.png", "Png", "4200 × 4000", ["center (2100, 2000) RGBA [34, 56, 78, 255]"]),
+        ("large-rotated.jpg", "Jpeg", "4000 × 4200", [
+            "Stored dimensions: 4200 × 4000 px", "EXIF orientation:", "Display dimensions: 4000 × 4200 px",
+        ]),
+        ("large.webp", "WebP", "4200 × 4000", ["center (2100, 2000) RGBA"]),
+    ]:
+        run(exe, root / name, [f"{fmt} · {size}", *details])
+        for mode in ("--inspect-preview", "--inspect-preview-low"):
+            run(exe, root / name, ["preview: ", "first rows ", "complete ", f"source {size}"], mode=mode)
     for value in (1, 255, 256, 65535, 258):
         run(exe, root / f"id-{value}.png", [f"value {value}", f"Sample depth: {8 if value <= 255 else 16} bit", f"Sample range: 0 – {value}"])
     run(exe, root / "indexed.png", ["RGBA [17, 17, 17, 255]", "value 3", "Pixel type: Indexed", "Sample depth: 2 bit", "Palette entries: 4", "Distinct values: 3"])
