@@ -194,11 +194,8 @@ impl Viewer {
             #[cfg(target_os = "macos")]
             let path = {
                 let examples = [
-                    crate::picture::EXTENSIONS,
-                    comic::ARCHIVES,
-                    &["svs", "kfb", "tiff", "dcm"],
-                ]
-                .concat();
+                    "png", "jpg", "webp", "heic", "tiff", "jp2", "cbz", "zip", "svs", "dcm",
+                ];
                 dialog
                     .set_title(lang.format(
                         "打开影像（{0} 等）",
@@ -209,13 +206,15 @@ impl Viewer {
             };
             #[cfg(not(target_os = "macos"))]
             let path = {
-                let supported = [
+                let mut supported = [
                     WSI_EXTENSIONS,
                     crate::picture::EXTENSIONS,
                     &["dcm", "dicom", "ima"],
                     comic::ARCHIVES,
                 ]
                 .concat();
+                supported.sort_unstable();
+                supported.dedup();
                 dialog
                     .set_title(lang.text("打开影像", "Open Image"))
                     .add_filter(lang.text("影像文件", "Image Files"), &supported)

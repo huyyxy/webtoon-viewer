@@ -11,6 +11,10 @@ impl Metadata {
     }
 
     pub fn png(&mut self, info: &Info<'_>) {
+        if info.animation_control.is_some() {
+            self.0
+                .push(("APNG", "APNG", Text::pair("默认图像", "Default image")));
+        }
         let (zh, en) = match info.color_type {
             ColorType::Indexed => ("调色板索引", "Indexed"),
             ColorType::Grayscale => ("灰度", "Grayscale"),

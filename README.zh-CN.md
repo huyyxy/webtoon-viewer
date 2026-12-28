@@ -6,7 +6,18 @@ Webtoon Viewer 是一款适用于 macOS 和 Windows 的离线条漫阅读器。�
 
 ## 支持的漫画格式
 
-PNG、JPG/JPEG、WebP、BMP 和 HEIC/HEIF 图片都可单独打开，也可以混放在章节文件夹或漫画压缩包中。每个 HEIC/HEIF 文件只显示采用 HEVC 编码的主静态图，在漫画中算作一页。阅读器会跳过其他照片和景深图，也不会播放动画或实况照片的配套视频。
+以下图片可以单独打开，也可以混放在同一话的文件夹或压缩包中。后缀不区分大小写。
+
+| 图片格式 | 文件后缀 |
+| --- | --- |
+| JPEG、PNG、WebP、BMP、HEIC/HEIF | `.jpg` `.jpeg` `.jfif` `.jpe` `.png` `.apng` `.webp` `.bmp` `.heic` `.heif` |
+| TIFF、JPEG 2000 | `.tif` `.tiff` `.jp2` `.j2k` `.j2c` `.jpc` |
+| Netpbm、Farbfeld | `.pnm` `.pbm` `.pgm` `.ppm` `.pam` `.ff` |
+| ICO、TGA、Radiance HDR、DDS | `.ico` `.tga` `.hdr` `.dds` |
+
+每个文件算一页。APNG 显示默认图，动态 WebP 显示首帧，HEIC/HEIF 显示 HEVC 编码的主静态图。ICO 优先选色深较高、面积较大的图标。漫画中的 TIFF 显示第一幅图，单独打开 TIFF 仍使用切片查看器。
+
+JPEG 2000 支持各通道尺寸一致的灰度和 RGB 图片，可带透明通道。HDR 转成 sRGB 显示，超出显示范围的亮部会截断。DDS 支持 DXT1、DXT3 和 DXT5 压缩。
 
 阅读器支持带密码的 ZIP、CBZ、7Z、CB7、RAR 和 CBR，也支持未加密的 TAR 和 CBT。阅读器内置解压功能，无需另装工具。一个压缩包就是一话，可以直接打开，也可以和章节文件夹放在同一部漫画的目录下。
 
@@ -79,8 +90,8 @@ PNG、JPG/JPEG、WebP、BMP 和 HEIC/HEIF 图片都可单独打开，也可以�
 
 | 输入 | 操作与范围 |
 | --- | --- |
-| JPEG、PNG、静态 WebP、BMP、HEIC/HEIF 单图 | 滚轮缩放，拖动平移，悬停查看像素坐标和值。PNG 支持二值、类别和实例掩膜。灰度或索引 PNG 保留原始样本值。Aura RGB 实例 ID 为 `R × 256 + G`，类别为 `B`。 |
-| 全视野切片 | 打开切片入口文件，保留 MRXS、VMS、VMU 配套文件的相对位置。按需加载图块，可滚轮缩放、拖动平移或点击全景图定位。 |
+| 普通单图 | 滚轮缩放，拖动平移，悬停查看像素坐标和值。PNG 支持二值、类别和实例掩膜。灰度或索引 PNG 保留原始样本值。Aura RGB 实例 ID 为 `R × 256 + G`，类别为 `B`。 |
+| TIFF 和全视野切片 | 打开切片入口文件，保留 MRXS、VMS、VMU 配套文件的相对位置。按需加载图块，可滚轮缩放、拖动平移或点击全景图定位。 |
 | 灰阶 DICOM | 可打开文件或检查目录。在侧栏选择序列、时相或回波，滚轮翻层，右键拖动调节窗宽和窗位。 |
 
 在这些查看模式中，双击画布或按 **F** 可适应窗口。单图超过 16,777,216 像素时，程序会先准备适合窗口的预览。常见的非交错 PNG 和 WebP 可分批显示。放大或移动鼠标后停留在图片上，可读取原图细节和精确像素值。低配置电脑会自动使用较小的预览和缓存，预览只缓存在内存中。
@@ -98,7 +109,7 @@ cargo run --locked -- assets/bitpath.png      # 查看项目自带的单图
 cargo run --locked -- --inspect assets/bitpath.png
 ```
 
-`--inspect` 用于检查单图、病理切片、DICOM 文件或 DICOM 检查目录。漫画目录和漫画压缩包请用桌面阅读器打开。开发环境读取依赖 OpenSlide 的厂商切片需要 OpenSlide 4。macOS 可用 `brew install openslide`，Windows 将 x64 运行库放在可执行文件旁。打包脚本会将该运行库放入安装包。
+`--inspect` 可检查单图、漫画目录、未加密漫画压缩包、病理切片和 DICOM。检查漫画时会逐页解码，并输出每页的尺寸和首个图像分带的中心像素值。开发环境读取依赖 OpenSlide 的厂商切片需要 OpenSlide 4。macOS 可用 `brew install openslide`，Windows 将 x64 运行库放在可执行文件旁。打包脚本会将该运行库放入安装包。
 
 ```sh
 cargo fmt --check

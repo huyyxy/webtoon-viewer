@@ -43,6 +43,17 @@ enum Storage {
     Full,
 }
 
+pub(super) fn finish_default_image(reader: &mut png::Reader<BufReader<File>>) -> Result<()> {
+    if reader.info().animation_control.is_some() {
+        // Finish just the default IDAT image. Later APNG frames may be numerous
+        // and use a different subrectangle of the canvas.
+        ensure!(reader.next_row()?.is_none(), "Unexpected PNG row");
+    } else {
+        reader.finish()?;
+    }
+    Ok(())
+}
+
 // The full-resolution path shares validation and cancellation with preview
 // generation, but skips both the downsampling and the preview allocations.
 fn read_rows(
@@ -62,10 +73,7 @@ fn read_rows(
     let mut reader = decoder.read_info()?;
     let info = reader.info();
     ensure!(
-        (info.width, info.height) == size
-            && !info.interlaced
-            && info.animation_control.is_none()
-            && info.frame_control.is_none(),
+        (info.width, info.height) == size && !info.interlaced,
         "PNG format or dimensions changed during loading"
     );
     if info.color_type == ColorType::Indexed {
@@ -115,7 +123,7 @@ fn read_rows(
         let line = &mut data[offset..];
         ensure!(reader.read_row(line)?.is_some(), "Truncated PNG");
         if row + 1 == h {
-            reader.finish()?;
+            finish_default_image(&mut reader)?;
         }
         if depth == BitDepth::Sixteen {
             // Match image's rounded 16→8 conversion. Only the preview is

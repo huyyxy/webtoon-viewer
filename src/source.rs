@@ -47,7 +47,6 @@ pub enum Plan {
 pub enum FolderMode {
     Auto,
     Comic,
-    Dicom,
 }
 
 enum Document {
@@ -66,10 +65,10 @@ fn open_document(path: &Path, mode: FolderMode, cancelled: impl Fn() -> bool) ->
         )
     })?;
     if metadata.is_dir() {
-        if mode != FolderMode::Comic {
+        if mode == FolderMode::Auto {
             match dicom::catalog(path, &cancelled) {
                 Ok(exam) => return Ok(Document::Exam(Arc::new(exam))),
-                Err(error) if mode == FolderMode::Auto && error.is::<dicom::NoDicomImages>() => {
+                Err(error) if error.is::<dicom::NoDicomImages>() => {
                     if !cancelled()
                         && let Some(book) = comic::Book::scan(path, &cancelled)?
                     {
@@ -430,8 +429,30 @@ impl FrameCache {
 /// Terminal smoke test uses the same readers as the desktop UI.
 pub fn inspect(path: &Path) -> Result<()> {
     let started = std::time::Instant::now();
-    match open_document(path, FolderMode::Dicom, || false)? {
-        Document::Comic(_) => unreachable!(),
+    match open_document(path, FolderMode::Auto, || false)? {
+        Document::Comic(book) => {
+            let mut decoder = comic::Decoder::default();
+            for chapter in book.chapters {
+                let pages = decoder.open_pages(&chapter, None, || false)?;
+                println!("{} · {} pages", chapter.display(), pages.len());
+                for page in pages {
+                    if let Some(error) = page.error {
+                        return Err(error).with_context(|| page.path.display().to_string());
+                    }
+                    let band = decoder
+                        .band(&page.path, page.size, 0)
+                        .with_context(|| page.path.display().to_string())?;
+                    let center = band.get_pixel(band.width() / 2, band.height() / 2);
+                    println!(
+                        "{} · {} × {} · RGBA {:?}",
+                        page.path.file_name().unwrap_or_default().to_string_lossy(),
+                        page.size[0],
+                        page.size[1],
+                        center.0
+                    );
+                }
+            }
+        }
         Document::Slide(mut slide) => {
             let info = slide.info.clone();
             let base = info.levels[0];

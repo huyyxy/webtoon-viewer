@@ -110,14 +110,22 @@ pub struct Source {
 pub fn probe(path: &Path) -> Result<Option<Source>> {
     let file = File::open(path)?;
     let stat = file.metadata()?;
-    let Some((format, reader)) = picture::reader(BufReader::new(file))? else {
+    let Some((format, reader)) = picture::reader(BufReader::new(file), path)? else {
         return Ok(None);
     };
     // The JPEG constructor may buffer the complete input before returning dimensions.
     if format != Format::Png {
         ensure!(stat.len() <= 256 << 20, BUDGET);
     }
-    let mut decoder = reader.into_decoder()?;
+    // Only still WebP images can use our incremental libwebp path. The image
+    // decoder also handles the composited first frame of animated WebP.
+    let (mut decoder, animated_webp): (Box<dyn ImageDecoder>, _) = if format == Format::WebP {
+        let decoder = image::codecs::webp::WebPDecoder::new(reader.into_inner())?;
+        let animated = decoder.has_animation();
+        (Box::new(decoder), animated)
+    } else {
+        (Box::new(reader.into_decoder()?), false)
+    };
     let (w, h) = decoder.dimensions();
     let count = u64::from(w) * u64::from(h);
     ensure!(
@@ -132,7 +140,14 @@ pub fn probe(path: &Path) -> Result<Option<Source>> {
     );
     metadata.add("文件大小", "File size", format!("{} B", stat.len()));
     metadata.add("原始尺寸", "Stored dimensions", format!("{w} × {h} px"));
-    let mut rows = false;
+    if animated_webp {
+        metadata.0.push((
+            "动态 WebP",
+            "Animated WebP",
+            Text::pair("首帧", "First frame"),
+        ));
+    }
+    let mut rows = count > SMALL && format == Format::WebP && !animated_webp;
     let mut rgb8 = false;
     if format != Format::Png {
         let color = decoder.color_type();
@@ -149,10 +164,6 @@ pub fn probe(path: &Path) -> Result<Option<Source>> {
         let png = png::Decoder::new(BufReader::new(File::open(path)?)).read_info()?;
         let info = png.info();
         ensure!((info.width, info.height) == (w, h), CHANGED);
-        ensure!(
-            info.animation_control.is_none(),
-            Text::pair("仅支持静态 PNG", "Only static PNG images are supported")
-        );
         rows = !info.interlaced;
         rgb8 = rows
             && info.bit_depth == png::BitDepth::Eight
@@ -189,7 +200,7 @@ pub fn probe(path: &Path) -> Result<Option<Source>> {
     };
     Ok(Some(Source {
         key,
-        decoder: Box::new(decoder),
+        decoder,
         metadata,
         orientation,
         rows,
@@ -254,10 +265,10 @@ impl Source {
         let large = self.count() > SMALL;
         let mut image = if self.rgb8 {
             png_rows::full(&self.key.path, size, cancelled)?
-        } else if large && self.key.format == Format::WebP {
+        } else if self.rows && self.key.format == Format::WebP {
             webp::decode(&self.key.path, size, size, cancelled, &mut |_, _| {})?.into()
         } else {
-            DynamicImage::from_decoder(self.decoder)?
+            picture::display_image(DynamicImage::from_decoder(self.decoder)?)
         };
         ensure!(!cancelled(), "Cancelled");
         image.apply_orientation(self.orientation);
@@ -343,7 +354,7 @@ impl Source {
                     samples: None,
                 }))
             }
-            Format::WebP => {
+            Format::WebP if self.rows => {
                 webp::decode(&key.path, key.size, target, cancelled, &mut emit)?;
                 self.result(None)
             }
@@ -484,6 +495,70 @@ pub fn inspect_preview(path: &Path, low: bool) -> Result<()> {
 mod tests {
     use super::*;
     use crate::{i18n::Language, raster::View, render::Camera, source::Plan};
+
+    #[test]
+    fn apng_reads_the_default_image_and_preserves_its_samples() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("image.apng");
+        for separate in [false, true] {
+            let mut encoder = png::Encoder::new(File::create(&path)?, 2, 1);
+            encoder.set_animated(if separate { 1 } else { 2 }, 0)?;
+            encoder.set_sep_def_img(separate)?;
+            let mut writer = encoder.write_header()?;
+            writer.write_image_data(&[7, 29])?;
+            writer.write_image_data(&[50, 90])?;
+            writer.finish()?;
+
+            let raster = probe(&path)?.unwrap().full(&|| false)?;
+            assert!(raster.inspect().contains("APNG: Default image"));
+            let pixels = raster.original.unwrap();
+            assert_eq!(pixels.samples.as_deref().unwrap(), [7, 29]);
+            assert_eq!(pixels.display.get_pixel(1, 0).0, [29, 29, 29, 255]);
+            let mut preview = None;
+            png_rows::decode(&path, (2, 1), (1, 1), false, &|| false, &mut |_, band| {
+                preview = Some(band[(0, 0)].0)
+            })?;
+            assert_eq!(preview, Some([18, 18, 18, 255]));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn animated_webp_reads_only_the_first_frame_and_avoids_the_still_decoder() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("image.webp");
+        // Wrap two lossless 1 × 1 images in an animated WebP container.
+        let mut data = b"RIFF\0\0\0\0WEBPVP8X\x0a\0\0\0\x12".to_vec();
+        data.extend([0; 9]);
+        data.extend(b"ANIM\x06\0\0\0");
+        data.extend([0; 6]);
+        for r in [7, 50] {
+            let mut frame = std::io::Cursor::new(Vec::new());
+            RgbaImage::from_pixel(1, 1, image::Rgba([r, 10, 20, 255]))
+                .write_to(&mut frame, image::ImageFormat::WebP)?;
+            let payload = &frame.get_ref()[12..];
+            data.extend(b"ANMF");
+            data.extend((16 + payload.len() as u32).to_le_bytes());
+            data.extend([0; 12]);
+            data.extend([100, 0, 0, 2]);
+            data.extend(payload);
+        }
+        let len = data.len() as u32 - 8;
+        data[4..8].copy_from_slice(&len.to_le_bytes());
+        std::fs::write(&path, &data)?;
+        let raster = probe(&path)?.unwrap().full(&|| false)?;
+        assert!(raster.inspect().contains("Animated WebP: First frame"));
+        assert_eq!(
+            raster.original.unwrap().display.get_pixel(0, 0).0,
+            [7, 10, 20, 255]
+        );
+        // Increase the canvas to 4097 × 4097 without allocating the pixels.
+        data[24..30].copy_from_slice(&[0, 16, 0, 0, 16, 0]);
+        std::fs::write(&path, data)?;
+        let source = probe(&path)?.unwrap();
+        assert!(source.count() > SMALL && !source.rows);
+        Ok(())
+    }
 
     #[test]
     fn standalone_bmp_and_heif_use_file_contents() -> Result<()> {

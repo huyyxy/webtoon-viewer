@@ -48,10 +48,6 @@ fn read_samples(
         (reader.info().width, reader.info().height) == dimensions,
         "PNG dimensions changed during loading"
     );
-    ensure!(
-        reader.info().animation_control.is_none(),
-        Text::pair("仅支持静态 PNG", "Only static PNG images are supported")
-    );
     if add_metadata {
         metadata.png(reader.info());
     }
@@ -102,7 +98,7 @@ fn read_samples(
                 .ok_or_else(|| anyhow::anyhow!("Truncated PNG"))?;
             unpack(row.data());
         }
-        reader.finish()?;
+        png_rows::finish_default_image(&mut reader)?;
     }
     if let (Some(low), Some(high)) = (seen.iter().position(|&v| v), seen.iter().rposition(|&v| v)) {
         metadata.add("原始值范围", "Sample range", format!("{low} – {high}"));

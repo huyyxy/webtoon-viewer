@@ -222,11 +222,19 @@ impl Decoder {
         } else {
             Box::new(BufReader::new(fs::File::open(path)?))
         };
-        let (_, reader) = picture::reader(input)?.context(Text::pair(
+        let (_, reader) = picture::reader(input, path)?.context(Text::pair(
             "不支持此图片格式",
             "Unsupported comic image format",
         ))?;
-        Ok(reader.into_decoder()?)
+        // Reject oversized pages (including whole-slide TIFFs) before using
+        // their dimensions in the chapter layout or allocating pixel buffers.
+        let d = reader.into_decoder()?;
+        let (w, h) = d.dimensions();
+        ensure!(
+            u64::from(w) * u64::from(h) <= 64 * 1024 * 1024 && d.total_bytes() <= 256 * 1024 * 1024,
+            Text::pair("图片超出解码内存限制", "Page exceeds the decode budget")
+        );
+        Ok(d)
     }
 
     #[cfg(test)]
@@ -363,14 +371,8 @@ impl Decoder {
         if self.cached.as_ref().is_none_or(|(p, _)| p != path) {
             self.cached = None;
             let mut d = self.decoder(path)?;
-            let (w, h) = d.dimensions();
-            ensure!(
-                u64::from(w) * u64::from(h) <= 64 * 1024 * 1024
-                    && d.total_bytes() <= 256 * 1024 * 1024,
-                Text::pair("图片超出解码内存限制", "Page exceeds the decode budget")
-            );
             let orientation = d.orientation()?;
-            let mut img = DynamicImage::from_decoder(d)?;
+            let mut img = picture::display_image(DynamicImage::from_decoder(d)?);
             img.apply_orientation(orientation);
             ensure!(
                 img.dimensions() == (size[0], size[1]),
@@ -527,6 +529,20 @@ mod tests {
     }
 
     #[test]
+    fn oversized_pages_are_rejected_during_layout() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        fs::write(folder.path().join("1.pgm"), b"P5\n10000 10000\n255\n")?;
+        fs::write(folder.path().join("2.pgm"), b"P5\n1 1\n255\n\x80")?;
+        let mut decoder = Decoder::default();
+        let pages = decoder.pages(folder.path(), || false)?;
+        assert!(pages[0].error.is_some());
+        assert_eq!(pages[1].size, [1, 1]);
+        let band = decoder.band(&pages[1].path, pages[1].size, 0)?;
+        assert_eq!(band.get_pixel(0, 0).0, [128, 128, 128, 255]);
+        Ok(())
+    }
+
+    #[test]
     fn discover_chapters_and_mixed_pages_with_cover_and_bad_page() -> Result<()> {
         let temp = tempfile::tempdir()?;
         let root = temp.path();
@@ -540,7 +556,7 @@ mod tests {
             rgb.save(chapter.join(name))?;
         }
         fs::write(chapter.join("12.jpg"), b"invalid")?;
-        fs::write(chapter.join("13.tiff"), [])?;
+        rgb.save(chapter.join("13.tiff"))?;
         fs::write(chapter.join("notes.txt"), [])?;
         let book = Book::scan(root, &|| false)?.unwrap();
         assert_eq!(
@@ -554,13 +570,21 @@ mod tests {
             .iter()
             .map(|p| p.path.file_name().unwrap().to_str().unwrap())
             .collect();
-        assert_eq!(names, ["1.jpg", "2.webp", "10.PNG", "11.JPEG", "12.jpg"]);
+        assert_eq!(
+            names,
+            ["1.jpg", "2.webp", "10.PNG", "11.JPEG", "12.jpg", "13.tiff"]
+        );
         let mut decoder = Decoder::default();
         for page in &pages[..4] {
             assert_eq!(page.size, [5, 12]);
             assert_eq!(decoder.band(&page.path, page.size, 2)?.dimensions(), (5, 2));
         }
         assert!(pages[4].error.is_some());
+        assert_eq!(pages[5].size, [5, 12]);
+        assert_eq!(
+            decoder.band(&pages[5].path, pages[5].size, 2)?.dimensions(),
+            (5, 2)
+        );
         Ok(())
     }
 }

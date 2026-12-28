@@ -6,7 +6,18 @@ Webtoon Viewer is an offline vertical comic reader for macOS and Windows. Drop a
 
 ## Supported comic formats
 
-You can open PNG, JPG/JPEG, WebP, BMP and HEIC/HEIF images individually or mix them in chapter folders and archives. For HEIC/HEIF, the reader displays only the HEVC-encoded primary still image. Each file counts as one page. The reader skips additional photos, depth maps, animations and Live Photo videos.
+Open any of these images individually or mix them in chapter folders and archives. File extensions are case-insensitive.
+
+| Format | Extensions |
+| --- | --- |
+| JPEG, PNG, WebP, BMP, HEIC/HEIF | `.jpg` `.jpeg` `.jfif` `.jpe` `.png` `.apng` `.webp` `.bmp` `.heic` `.heif` |
+| TIFF, JPEG 2000 | `.tif` `.tiff` `.jp2` `.j2k` `.j2c` `.jpc` |
+| Netpbm, Farbfeld | `.pnm` `.pbm` `.pgm` `.ppm` `.pam` `.ff` |
+| ICO, TGA, Radiance HDR, DDS | `.ico` `.tga` `.hdr` `.dds` |
+
+Each file counts as one page. The reader displays the default APNG image, the first animated WebP frame or the HEVC-encoded primary HEIC/HEIF still. For ICO it prefers the highest bit depth, then the largest area. A TIFF contributes its first image to a comic. Opening it individually uses the slide viewer.
+
+JPEG 2000 supports grayscale and RGB with optional alpha and equal-sized components. HDR is converted to sRGB with clipped highlights. DDS supports DXT1, DXT3 and DXT5 compression.
 
 The reader supports password-protected ZIP, CBZ, 7Z, CB7, RAR and CBR files, along with plain TAR and CBT files. All eight extensions work without an external extractor. Open one archive as a chapter or mix archives and chapter folders in a single book.
 
@@ -79,8 +90,8 @@ Open the palette icon in the upper-right toolbar to choose from 14 appearance th
 
 | Input | Controls and coverage |
 | --- | --- |
-| Individual JPEG, PNG, static WebP, BMP or HEIC/HEIF | Scroll to zoom, drag to pan and hover to inspect pixels. PNG supports binary, class and instance masks. Grayscale and indexed PNGs retain the original sample IDs. Aura RGB instance IDs use `R × 256 + G`, with `B` as the class. |
-| Whole-slide images | Open the slide entry file and keep MRXS, VMS or VMU companion files in their relative locations. Tiles load on demand. Scroll to zoom, drag to pan or click the overview to navigate. |
+| Individual raster images | Scroll to zoom, drag to pan and hover to inspect pixels. PNG supports binary, class and instance masks. Grayscale and indexed PNGs retain the original sample IDs. Aura RGB instance IDs use `R × 256 + G`, with `B` as the class. |
+| TIFF and whole-slide images | Open the slide entry file and keep MRXS, VMS or VMU companion files in their relative locations. Tiles load on demand. Scroll to zoom, drag to pan or click the overview to navigate. |
 | Grayscale DICOM | Open a file or a study folder. Select a series, phase or echo in the sidebar. Scroll through slices and right-drag to adjust window and level. |
 
 In these viewing modes, double-click the canvas or press **F** to fit the image. For individual images over 16,777,216 pixels, the viewer prepares a window-sized preview first. Non-interlaced PNGs and many WebP images appear in strips. Zoom in or move the pointer over the image and pause to request original detail and inspect exact pixels. The viewer automatically reduces preview resolution and cache sizes on lower-spec computers. Previews are cached only in memory.
@@ -98,7 +109,7 @@ cargo run --locked -- assets/bitpath.png      # Open the bundled standalone imag
 cargo run --locked -- --inspect assets/bitpath.png
 ```
 
-Use `--inspect` for standalone images, slides and DICOM files or study folders. Open comic folders and archives in the desktop reader. For vendor slides that require OpenSlide, install OpenSlide 4 in the development environment. On macOS, use `brew install openslide`. On Windows, place the x64 runtime DLLs beside the executable. The packaging scripts bundle the runtime.
+Use `--inspect` for standalone images, comic folders, unencrypted archives, slides and DICOM files or study folders. For comics it decodes each page and prints the dimensions and center pixel of its first band. For vendor slides that require OpenSlide, install OpenSlide 4 in the development environment. On macOS, use `brew install openslide`. On Windows, place the x64 runtime DLLs beside the executable. The packaging scripts bundle the runtime.
 
 ```sh
 cargo fmt --check

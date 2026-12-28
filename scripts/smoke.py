@@ -24,6 +24,43 @@ def run(executable, source, expected, success=True, mode="--inspect"):
     print(f"{mode} {source.name}: pass")
 
 
+def check_comic(exe, root):
+    red = [255, 0, 0, 255]
+    white = [255, 255, 255, 255]
+    pages = [
+        ("1.jfif", "Jpeg", white),
+        ("2.JPE", "Jpeg", white),
+        ("3.ico", "Ico", red),
+        ("4.TGA", "Tga", red),
+        ("5.pnm", "Pnm", red),
+        ("6.pbm", "Pnm", white),
+        ("7.pgm", "Pnm", [127, 127, 127, 255]),
+        ("8.ppm", "Pnm", red),
+        ("9.pam", "Pnm", [255, 0, 0, 128]),
+        ("10.ff", "Farbfeld", [255, 0, 0, 128]),
+        ("11.hdr", "Hdr", [255, 188, 0, 255]),
+        ("12.dds", "Dds", red),
+        ("13.tif", "TIFF", red),
+        ("14.tiff", "TIFF", red),
+        ("15.jp2", "Jpeg2000", red),
+        ("16.j2k", "Jpeg2000", red),
+        ("17.j2c", "Jpeg2000", red),
+        ("18.jpc", "Jpeg2000", red),
+        ("19.apng", "Png", red),
+        ("20.webp", "WebP", red),
+        ("21.ico", "Ico", red),
+        ("22.ico", "Ico", red),
+    ]
+    expected = [f"{len(pages)} pages"]
+    for name, fmt, rgba in pages:
+        # Standalone TIFF keeps the whole-slide viewer. In comics it contributes one page.
+        detail = "edge: 16 × 16 · 256" if fmt == "TIFF" else f"RGBA {rgba}"
+        run(exe, root / "mixed" / name, [f"{fmt} · 16 × 16", detail])
+        expected.append(f"{name} · 16 × 16 · RGBA {rgba}")
+    run(exe, root / "mixed", expected)
+    run(exe, root / "mixed.cbz", expected)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
@@ -31,6 +68,7 @@ def main():
     args = parser.parse_args()
     root = args.fixture_dir
     exe = args.executable
+    check_comic(exe, root)
     run(exe, root / "rgb.bmp", ["Bmp · 3 × 2", "RGBA [12, 34, 56, 255]"])
     # The primary image is the second item. The first measures 32 × 48.
     run(exe, root / "primary.heic", ["Heic · 64 × 48", "center (32, 24) RGBA"])

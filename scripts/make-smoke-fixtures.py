@@ -5,6 +5,7 @@ import io
 from pathlib import Path
 import shutil
 import struct
+import zipfile
 
 import numpy as np
 from PIL import Image
@@ -245,6 +246,47 @@ def write_rasters(out):
     indexed.save(out / "indexed.png", bits=2)
 
 
+def write_comic(out):
+    pages = out / "mixed"
+    pages.mkdir(exist_ok=True)
+    red = Image.new("RGB", (16, 16), "red")
+    blue = Image.new("RGB", red.size, "blue")
+    white = Image.new("RGB", red.size, "white")
+    white.save(pages / "1.jfif", format="JPEG")
+    white.save(pages / "2.JPE", format="JPEG")
+    red.convert("RGBA").save(pages / "3.ico", sizes=[red.size])
+    red.save(pages / "4.TGA", compression="tga_rle")
+    (pages / "5.pnm").write_bytes(b"P3\n16 16\n255\n" + b"255 0 0\n" * 256)
+    white.convert("1").save(pages / "6.pbm")
+    Image.new("L", red.size, 127).save(pages / "7.pgm")
+    red.save(pages / "8.ppm")
+    (pages / "9.pam").write_bytes(
+        b"P7\nWIDTH 16\nHEIGHT 16\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n"
+        + bytes([255, 0, 0, 128]) * 256
+    )
+    (pages / "10.ff").write_bytes(
+        b"farbfeld" + struct.pack(">II", 16, 16)
+        + struct.pack(">4H", 65535, 0, 0, 128 * 257) * 256
+    )
+    # RGBE encodes linear (1, 0.5, 0). Verify the same sRGB conversion in both readers.
+    (pages / "11.hdr").write_bytes(
+        b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 16 +X 16\n" + bytes([128, 64, 0, 129]) * 256
+    )
+    red.save(pages / "12.dds", pixel_format="DXT1")
+    red.save(pages / "13.tif")
+    red.save(pages / "14.tiff", save_all=True, append_images=[blue])
+    shutil.copyfile(Path(__file__).resolve().parents[1] / "tests/fixtures/red.jp2", pages / "15.jp2")
+    for name in ("16.j2k", "17.j2c", "18.jpc"):
+        red.save(pages / name, format="JPEG2000", no_jp2=True)
+    red.save(pages / "19.apng", format="PNG", save_all=True, append_images=[blue], duration=100)
+    red.save(pages / "20.webp", save_all=True, append_images=[blue], duration=100, lossless=True)
+    red.save(pages / "21.ico", sizes=[(8, 8), red.size])  # RGB PNG without alpha
+    red.convert("RGBA").save(pages / "22.ico", sizes=[red.size], bitmap_format="bmp")
+    with zipfile.ZipFile(out / "mixed.cbz", "w", zipfile.ZIP_DEFLATED) as archive:
+        for page in sorted(pages.iterdir()):
+            archive.write(page, "chapter/" + page.name)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
@@ -254,6 +296,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     write_ct(out / "ct-series")
     write_rasters(out)
+    write_comic(out)
     write_dx(out)
     write_zero_vr(out)
     write_mr(out)
