@@ -194,7 +194,7 @@ impl Viewer {
             #[cfg(target_os = "macos")]
             let path = {
                 let examples = [
-                    "png", "jpg", "webp", "heic", "tiff", "jp2", "cbz", "zip", "svs", "dcm",
+                    "png", "jpg", "gif", "webp", "heic", "tiff", "jp2", "cbz", "zip", "svs", "dcm",
                 ];
                 dialog
                     .set_title(lang.format(
@@ -258,6 +258,16 @@ impl Viewer {
                         reader.install(pages);
                     }
                     self.loading = false;
+                }
+                Event::GifFrame(image, delay) if ticket == self.ticket => {
+                    if let Content::Raster(view) = &mut self.content {
+                        view.gif_frame(ctx, image, delay);
+                    }
+                }
+                Event::ComicGif(update) if ticket == self.ticket => {
+                    if let Content::Comic(reader) = &mut self.content {
+                        reader.receive_gif(ctx, update);
+                    }
                 }
                 Event::Band(key, image) if ticket == self.ticket => {
                     if let Content::Comic(reader) = &mut self.content {

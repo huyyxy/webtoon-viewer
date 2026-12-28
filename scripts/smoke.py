@@ -50,6 +50,8 @@ def check_comic(exe, root):
         ("20.webp", "WebP", red),
         ("21.ico", "Ico", red),
         ("22.ico", "Ico", red),
+        ("23.gif", "Gif", [0, 0, 255, 255]),
+        ("24.GIF", "Gif", red),  # Inspection samples frame one, even on an infinite loop.
     ]
     expected = [f"{len(pages)} pages"]
     for name, fmt, rgba in pages:

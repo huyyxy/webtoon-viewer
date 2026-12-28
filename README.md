@@ -10,10 +10,12 @@ Open any of these images individually or mix them in chapter folders and archive
 
 | Format | Extensions |
 | --- | --- |
-| JPEG, PNG, WebP, BMP, HEIC/HEIF | `.jpg` `.jpeg` `.jfif` `.jpe` `.png` `.apng` `.webp` `.bmp` `.heic` `.heif` |
+| JPEG, PNG, GIF, WebP, BMP, HEIC/HEIF | `.jpg` `.jpeg` `.jfif` `.jpe` `.png` `.apng` `.gif` `.webp` `.bmp` `.heic` `.heif` |
 | TIFF, JPEG 2000 | `.tif` `.tiff` `.jp2` `.j2k` `.j2c` `.jpc` |
 | Netpbm, Farbfeld | `.pnm` `.pbm` `.pgm` `.ppm` `.pam` `.ff` |
 | ICO, TGA, Radiance HDR, DDS | `.ico` `.tga` `.hdr` `.dds` |
+
+**GIFs play automatically** in both viewing modes. The viewer decodes one frame at a time and honors loop counts and frame delays. A comic releases offscreen players and restarts their GIFs when they come back into view. Canvases over 16,777,216 pixels show the first frame. Up to eight visible GIFs can play together within the comic playback budget. Other pages show a still until space becomes available.
 
 Each file counts as one page. The reader displays the default APNG image, the first animated WebP frame or the HEVC-encoded primary HEIC/HEIF still. For ICO it prefers the highest bit depth, then the largest area. A TIFF contributes its first image to a comic. Opening it individually uses the slide viewer.
 

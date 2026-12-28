@@ -23,13 +23,19 @@ The desktop **Open Folder** action, folder drops and startup directory arguments
 | Ordering | Chapters and pages are sorted by filename, comparing runs of ASCII digits numerically. If the book contains chapter folders or archives, loose images in its root are skipped. |
 | All archives | Nested pages are ordered naturally by path component. Each image file is limited to 256 MiB after extraction, before image decoding. |
 | 7Z/CB7, RAR/CBR and TAR/CBT | The total declared uncompressed size is limited to 8 GiB, including non-image entries. Encoded images are cached in a temporary file until the chapter is closed or replaced. |
-| Comic decode budget | Up to 67,108,864 pixels and 256 MiB of decoded samples per source page. The reader keeps one decoded source page and paints bands around the viewport. A failed page displays its filename and error in place. |
+| Comic decode budget | Up to 67,108,864 pixels and 256 MiB of decoded samples per source page. The reader keeps one decoded static source page alongside active GIF players and paints bands around the viewport. A failed page displays its filename and error in place. |
 | Display resolution | The layout uses the oriented source dimensions. Bands from images wider than 2,048 pixels are downsampled for display, including at the Actual Size layout width. |
 | Single-image budget | Individual rasters support up to 67,108,864 pixels and 256 MiB of decoded samples at full resolution. Files other than PNG/APNG are capped at 256 MiB. Standalone TIFF uses the separate slide reader. |
 | DICOM budget | A single DICOM frame is limited to 16,777,216 pixels. The DICOM object size limit is 384 MiB. |
 | Bookmarks | Stored under `~/Library/Application Support/webtoon-viewer/session.toml` on macOS or `%LOCALAPPDATA%\webtoon-viewer\session.toml` on Windows. The key is the opened root path. For an archived chapter, the bookmark includes the full page path inside the archive and the relative position within that page. Moving or renaming the book changes that key. |
 
 Run `cargo test --locked` to check mixed formats, a 105-page chapter, mixed folder/archive ordering, resuming within a nested archive page, DICOM-first folder routing, gap-free layout, cursor-centered wheel zoom and reading position after a restart or resize. These tests exercise reader logic and simulated GUI input. The packaged executable checks also exercise a mixed chapter as individual images, a folder and a CBZ archive.
+
+## GIF playback
+
+Standalone images and comic pages use the same streaming decoder. It composites indexed rows onto a transparent canvas, saving only the affected rectangle for restore-previous disposal. Frame delays of 0 or 10 ms use 100 ms. Finite loops stop on the last frame. The desktop reader requests one update at a time. `--inspect` reports the first frame.
+
+Animation is limited to 16,777,216 pixels per logical screen. Larger GIFs use still-image limits. The comic reader admits up to eight visible players within an estimated 144 MiB budget for canvases, disposal buffers, decoder state and encoded input buffers. This excludes the displayed textures, frame transfers, static pages and other application memory. Archive members over 256 KiB use temporary files during GIF playback. Offscreen players are dropped and restart from frame one when visible again.
 
 ## Large individual images
 

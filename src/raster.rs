@@ -13,7 +13,7 @@ use crate::{
 };
 use anyhow::{Result, ensure};
 use eframe::egui::{self, Color32, Rect};
-use image::{DynamicImage, GenericImageView};
+use image::{DynamicImage, GenericImageView, RgbaImage};
 use metadata::Metadata;
 use std::{
     collections::{BTreeSet, HashMap},
@@ -21,6 +21,7 @@ use std::{
     io::BufReader,
     path::Path,
     sync::Arc,
+    time::{Duration, Instant},
 };
 
 pub struct Raster {
@@ -208,6 +209,8 @@ pub struct View {
     selected: Option<u32>,
     tiles: HashMap<(u32, u32), egui::TextureHandle>,
     classes: Vec<u32>,
+    gif_deadline: Option<Instant>,
+    gif_dirty: bool,
 }
 impl View {
     pub fn new(data: Raster) -> Self {
@@ -221,6 +224,8 @@ impl View {
             selected: None,
             tiles: HashMap::new(),
             classes: vec![],
+            gif_deadline: None,
+            gif_dirty: false,
         }
     }
     pub fn size(&self) -> [f64; 2] {
@@ -409,6 +414,25 @@ impl View {
         }
         self.data = image;
     }
+    pub fn gif_frame(
+        &mut self,
+        ctx: &egui::Context,
+        image: Option<RgbaImage>,
+        delay: Option<Duration>,
+    ) {
+        if let Some(image) = image {
+            self.data.original = Some(Arc::new(Pixels {
+                display: image.into(),
+                samples: None,
+            }));
+            self.preview = None;
+            self.gif_dirty = true;
+        }
+        self.gif_deadline = delay.map(|delay| {
+            ctx.request_repaint_after(delay);
+            Instant::now() + delay
+        });
+    }
     pub fn tiles(&mut self, ctx: &egui::Context, batch: TileBatch) {
         let style = self.style();
         if let Some(canvas) = &mut self.large
@@ -482,30 +506,49 @@ impl View {
             );
         }
         const TILE: u32 = 512;
+        let refresh = std::mem::take(&mut self.gif_dirty);
         for y in (0..h).step_by(TILE as usize) {
             for x in (0..w).step_by(TILE as usize) {
                 let (tw, th) = (TILE.min(w - x), TILE.min(h - y));
                 let bounds =
                     camera.project(rect, [x.into(), y.into(), (x + tw).into(), (y + th).into()]);
                 if !bounds.intersects(rect) {
+                    // Offscreen GIF tiles are stale as soon as the frame changes.
+                    if refresh {
+                        self.tiles.remove(&(x, y));
+                    }
                     continue;
                 }
-                if !self.tiles.contains_key(&(x, y)) {
+                if refresh || !self.tiles.contains_key(&(x, y)) {
                     let mut pixels = Vec::with_capacity((tw * th) as usize);
                     for j in y..y + th {
                         for i in x..x + tw {
                             pixels.push(self.pixel(i, j));
                         }
                     }
-                    let tex = p.ctx().load_texture(
-                        "raster tile",
-                        egui::ColorImage::new([tw as usize, th as usize], pixels),
-                        self.texture_options(),
-                    );
-                    self.tiles.insert((x, y), tex);
+                    let image = egui::ColorImage::new([tw as usize, th as usize], pixels);
+                    let options = self.texture_options();
+                    if let Some(tile) = self.tiles.get_mut(&(x, y)) {
+                        tile.set_partial([0, 0], image, options);
+                    } else {
+                        let tex = p.ctx().load_texture("raster tile", image, options);
+                        self.tiles.insert((x, y), tex);
+                    }
                 }
                 paint_texture(p, &self.tiles[&(x, y)], bounds);
             }
+        }
+        // Consume the timer before submitting work. Until the worker returns a
+        // new deadline, extra paints (hover, pan, zoom) cannot queue more frames.
+        if let Some(deadline) = self.gif_deadline
+            && area.intersects(rect)
+        {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                self.gif_deadline = None;
+                return Some(crate::source::Plan::GifNext);
+            }
+            p.ctx().request_repaint_after(remaining);
         }
         None
     }

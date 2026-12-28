@@ -1,5 +1,5 @@
 use crate::{comic, i18n::Text};
-use crate::{dicom, raster, wsi};
+use crate::{dicom, picture::gif, raster, wsi};
 use anyhow::{Context, Result, bail};
 use eframe::egui;
 use image::RgbaImage;
@@ -8,6 +8,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, Condvar, Mutex, mpsc},
     thread,
+    time::Duration,
 };
 
 pub const WSI_EXTENSIONS: &[&str] = &[
@@ -29,6 +30,8 @@ impl Selection {
 }
 
 pub enum Plan {
+    GifNext,
+    ComicGif(comic::GifRequest),
     RasterDetail(raster::Key),
     RasterTiles(raster::TileRequest),
     Chapter(PathBuf, Option<String>),
@@ -134,6 +137,8 @@ pub struct Ticket {
 }
 
 pub enum Event {
+    GifFrame(Option<RgbaImage>, Option<Duration>),
+    ComicGif(comic::GifUpdate),
     Comic(comic::Book),
     Pages(Vec<comic::Page>),
     Band(comic::Band, Result<RgbaImage>),
@@ -215,9 +220,24 @@ impl Drop for Worker {
     }
 }
 
+// The UI requests one frame only after the previous frame's display delay.
+// Transfer the last canvas directly and release the decoder at end of stream.
+fn next_gif(slot: &mut Option<gif::Player>) -> Result<(RgbaImage, Option<Duration>)> {
+    let mut player = slot.take().context("No active GIF")?;
+    let (_, delay) = player.next_frame()?.context("Missing GIF frame")?;
+    if player.has_next()? {
+        let image = player.canvas().clone();
+        *slot = Some(player);
+        Ok((image, Some(delay)))
+    } else {
+        Ok((player.into_canvas(), None))
+    }
+}
+
 fn run(inbox: &Inbox, tx: &mpsc::SyncSender<(Ticket, Event)>, ctx: &egui::Context) {
     let mut decoder = comic::Decoder::default();
     let mut current_source = 0;
+    let mut animation = None;
     let mut doc = None;
     let mut frames = FrameCache::default();
     let mut previews = raster::Cache::default();
@@ -257,6 +277,7 @@ fn run(inbox: &Inbox, tx: &mpsc::SyncSender<(Ticket, Event)>, ctx: &egui::Contex
         };
         if ticket.source != current_source {
             current_source = ticket.source;
+            animation = None;
             decoder = comic::Decoder::default();
             doc = None;
             frames = FrameCache::default();
@@ -271,12 +292,28 @@ fn run(inbox: &Inbox, tx: &mpsc::SyncSender<(Ticket, Event)>, ctx: &egui::Contex
                 }
                 Ok(Document::Comic(book)) => send(Event::Comic(book), false),
                 Ok(Document::Raster(source)) => {
-                    let budget = raster::Budget::for_window(ctx);
-                    let result =
-                        source.load(budget, &mut previews, &|| cancelled(false), |strip| {
-                            send(Event::RasterRows(strip, budget), false)
-                        });
-                    send(result.map_or_else(Event::Failure, Event::Raster), false);
+                    let result = (|| -> Result<_> {
+                        animation = source.gif_player()?;
+                        if animation.is_some() {
+                            let (image, delay) = next_gif(&mut animation)?;
+                            return Ok((source.gif_first(image), delay));
+                        }
+                        let budget = raster::Budget::for_window(ctx);
+                        let image =
+                            source.load(budget, &mut previews, &|| cancelled(false), |strip| {
+                                send(Event::RasterRows(strip, budget), false)
+                            })?;
+                        Ok((image, None))
+                    })();
+                    match result {
+                        Ok((image, delay)) => {
+                            send(Event::Raster(image), false);
+                            if delay.is_some() {
+                                send(Event::GifFrame(None, delay), false);
+                            }
+                        }
+                        Err(error) => send(Event::Failure(error), false),
+                    }
                 }
                 Ok(Document::Exam(exam)) => {
                     send(Event::Exam(exam.clone()), false);
@@ -289,6 +326,13 @@ fn run(inbox: &Inbox, tx: &mpsc::SyncSender<(Ticket, Event)>, ctx: &egui::Contex
             continue;
         }
         match (doc.as_mut(), plan) {
+            (_, Some(Plan::GifNext)) => match next_gif(&mut animation) {
+                Ok((image, delay)) => send(Event::GifFrame(Some(image), delay), true),
+                Err(err) => send(Event::Failure(err), true),
+            },
+            (_, Some(Plan::ComicGif(request))) => {
+                send(Event::ComicGif(decoder.gif_update(request)), true);
+            }
             (_, Some(Plan::RasterDetail(key))) => {
                 let result = key.detail(&|| cancelled(true));
                 send(result.map_or_else(Event::Failure, Event::Raster), true);

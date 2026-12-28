@@ -3,7 +3,7 @@
 use super::{Metadata, Pixels, Raster, png_rows, read_samples, webp};
 use crate::{
     i18n::Text,
-    picture::{self, Format},
+    picture::{self, Format, gif},
 };
 use anyhow::{Context, Result, ensure};
 use eframe::egui;
@@ -147,6 +147,11 @@ pub fn probe(path: &Path) -> Result<Option<Source>> {
             Text::pair("首帧", "First frame"),
         ));
     }
+    if format == Format::Gif && count > gif::MAX_PIXELS {
+        metadata
+            .0
+            .push(("GIF", "GIF", Text::pair("首帧", "First frame")));
+    }
     let mut rows = count > SMALL && format == Format::WebP && !animated_webp;
     let mut rgb8 = false;
     if format != Format::Png {
@@ -243,6 +248,32 @@ impl Cache {
 }
 
 impl Source {
+    fn gif_input(&self) -> Result<BufReader<File>> {
+        let file = File::open(&self.key.path)?;
+        let stat = file.metadata()?;
+        ensure!(
+            stat.len() == self.key.bytes && stat.modified().ok() == self.key.modified,
+            CHANGED
+        );
+        Ok(BufReader::new(file))
+    }
+    pub fn gif_player(&self) -> Result<Option<gif::Player>> {
+        if self.key.format != Format::Gif || self.count() > gif::MAX_PIXELS {
+            return Ok(None);
+        }
+        let player = gif::Player::new(self.gif_input()?)?;
+        let [width, height] = player.size();
+        ensure!((width, height) == self.key.size, CHANGED);
+        Ok(Some(player))
+    }
+
+    pub fn gif_first(self, image: RgbaImage) -> Raster {
+        self.result(Some(Pixels {
+            display: image.into(),
+            samples: None,
+        }))
+    }
+
     fn count(&self) -> u64 {
         u64::from(self.key.size.0) * u64::from(self.key.size.1)
     }
@@ -263,7 +294,9 @@ impl Source {
         ensure!(self.can_detail(), BUDGET);
         let size = self.decoder.dimensions();
         let large = self.count() > SMALL;
-        let mut image = if self.rgb8 {
+        let mut image = if self.key.format == Format::Gif {
+            gif::first(self.gif_input()?)?.into()
+        } else if self.rgb8 {
             png_rows::full(&self.key.path, size, cancelled)?
         } else if self.rows && self.key.format == Format::WebP {
             webp::decode(&self.key.path, size, size, cancelled, &mut |_, _| {})?.into()
@@ -495,6 +528,70 @@ pub fn inspect_preview(path: &Path, low: bool) -> Result<()> {
 mod tests {
     use super::*;
     use crate::{i18n::Language, raster::View, render::Camera, source::Plan};
+
+    #[test]
+    fn gif_updates_once_per_deadline_and_reuses_visible_tiles() -> Result<()> {
+        use std::time::{Duration, Instant};
+
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("test.GIF");
+        {
+            let mut encoder =
+                ::gif::Encoder::new(File::create(&path)?, 600, 2, &[255, 0, 0, 0, 0, 0])?;
+            for index in [0, 1] {
+                encoder.write_frame(&::gif::Frame::from_indexed_pixels(
+                    600,
+                    2,
+                    vec![index; 1200],
+                    None,
+                ))?;
+            }
+        }
+        let source = probe(&path)?.unwrap();
+        let mut player = source.gif_player()?.unwrap();
+        let (first, _) = player.next_frame()?.unwrap();
+        let mut view = View::new(source.gif_first(first.clone()));
+        assert!(view.data.inspect().contains("Gif · 600 × 2"));
+        assert_eq!(view.pixel(300, 1), egui::Color32::RED);
+        let old = Arc::downgrade(view.data.original.as_ref().unwrap());
+        let ctx = egui::Context::default();
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(240., 240.));
+        let draw = |view: &mut View, camera: &Camera| {
+            let mut plan = None;
+            let _ = ctx.run_ui(Default::default(), |ui| {
+                let response = ui.allocate_rect(rect, egui::Sense::hover());
+                plan = view.draw(ui.painter(), &response, camera, rect, Language::English);
+            });
+            plan
+        };
+        let mut camera = Camera::default();
+        camera.fit(rect, view.size());
+        view.gif_frame(&ctx, None, Some(Duration::from_secs(60)));
+        assert!(draw(&mut view, &camera).is_none());
+        assert_eq!(view.tiles.len(), 2);
+        let id = view.tiles[&(0, 0)].id();
+        view.gif_deadline = Some(Instant::now());
+        assert!(matches!(draw(&mut view, &camera), Some(Plan::GifNext)));
+        assert!(draw(&mut view, &camera).is_none());
+        camera.actual_size(1., rect, view.size());
+        player.next_frame()?.unwrap();
+        assert!(!player.has_next()?);
+        view.gif_frame(&ctx, Some(player.into_canvas()), None);
+        assert!(old.upgrade().is_none());
+        assert!(draw(&mut view, &camera).is_none());
+        assert_eq!(view.tiles.len(), 1);
+        assert_eq!(view.tiles[&(0, 0)].id(), id);
+        assert_eq!(view.pixel(300, 1), egui::Color32::BLACK);
+        assert!(view.data.inspect().contains("File name: test.GIF"));
+
+        // A large logical screen can contain a tiny frame. Decide on the still
+        // path from its header, without allocating the animation canvas.
+        let mut bytes = std::fs::read(&path)?;
+        bytes[6..10].copy_from_slice(&[1, 16, 0, 16]); // 4097 × 4096
+        std::fs::write(&path, bytes)?;
+        assert!(probe(&path)?.unwrap().gif_player()?.is_none());
+        Ok(())
+    }
 
     #[test]
     fn apng_reads_the_default_image_and_preserves_its_samples() -> Result<()> {

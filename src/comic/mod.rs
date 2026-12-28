@@ -1,3 +1,4 @@
+mod animation;
 mod packed;
 mod session;
 #[cfg(target_os = "macos")]
@@ -5,6 +6,7 @@ mod swipe;
 mod view;
 #[cfg(any(windows, test))]
 mod windows_navigation;
+pub use animation::{GifRequest, GifUpdate};
 pub use session::{Bookmark, Session};
 pub use view::Reader;
 
@@ -134,6 +136,7 @@ impl Book {
 pub struct Page {
     pub path: PathBuf,
     pub size: [u32; 2],
+    gif: bool,
     pub error: Option<Text>,
 }
 
@@ -182,10 +185,31 @@ impl std::fmt::Display for PasswordNeeded {
 }
 impl std::error::Error for PasswordNeeded {}
 
+type Input = Box<dyn PageInput + Send + Sync>;
+
+// A playing GIF needs a seekable stream for repeats, possibly for minutes.
+// Spill large members to an anonymous file instead of pinning their bytes.
+fn archive_input(mut source: impl Read, spool: bool) -> std::io::Result<Input> {
+    if spool {
+        let mut file = tempfile::spooled_tempfile(animation::INPUT_LIMIT);
+        std::io::copy(&mut source, &mut file)?;
+        file.rewind()?;
+        Ok(Box::new(BufReader::new(file)))
+    } else {
+        let mut bytes = Vec::new();
+        source.read_to_end(&mut bytes)?;
+        Ok(Box::new(Cursor::new(bytes)))
+    }
+}
+
 impl Decoder {
-    fn decoder(&mut self, path: &Path) -> Result<impl ImageDecoder + use<>> {
-        let input: Box<dyn PageInput + Send + Sync> = if let Some(cache) = &mut self.packed {
-            Box::new(Cursor::new(cache.read(path)?))
+    fn input(&mut self, path: &Path, playback: bool) -> Result<Input> {
+        let spool = playback
+            || path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("gif"));
+        if let Some(cache) = &mut self.packed {
+            Ok(archive_input(cache.member(path)?, spool)?)
         } else if let Some((chapter, archive)) = &mut self.archive {
             let name = path
                 .strip_prefix(chapter)?
@@ -212,20 +236,22 @@ impl Decoder {
             );
             const LIMIT: u64 = 256 * 1024 * 1024;
             ensure!(member.size() <= LIMIT, TOO_LARGE);
-            let mut bytes = Vec::new();
-            member
-                .take(LIMIT + 1)
-                .read_to_end(&mut bytes)
-                .map_err(|e| zip_error(e.into()))?;
-            ensure!(bytes.len() as u64 <= LIMIT, TOO_LARGE);
-            Box::new(Cursor::new(bytes))
+            let mut limited = member.take(LIMIT + 1);
+            let input = archive_input(&mut limited, spool).map_err(|e| zip_error(e.into()))?;
+            ensure!(limited.limit() > 0, TOO_LARGE);
+            Ok(input)
         } else {
-            Box::new(BufReader::new(fs::File::open(path)?))
-        };
-        let (_, reader) = picture::reader(input, path)?.context(Text::pair(
+            Ok(Box::new(BufReader::new(fs::File::open(path)?)))
+        }
+    }
+
+    fn reader(&mut self, path: &Path) -> Result<(picture::Format, image::ImageReader<Input>)> {
+        picture::reader(self.input(path, false)?, path)?.context(Text::pair(
             "不支持此图片格式",
             "Unsupported comic image format",
-        ))?;
+        ))
+    }
+    fn decoder(reader: image::ImageReader<Input>) -> Result<impl ImageDecoder + use<>> {
         // Reject oversized pages (including whole-slide TIFFs) before using
         // their dimensions in the chapter layout or allocating pixel buffers.
         let d = reader.into_decoder()?;
@@ -252,6 +278,7 @@ impl Decoder {
         let dir = canonical.as_path();
         let mut files = Vec::new();
         self.cached = None;
+        self.players.clear();
         self.archive = None;
         self.packed = None;
         if dir.is_file() && is_archive(dir) {
@@ -320,24 +347,31 @@ impl Decoder {
                 break;
             }
             let size = (|| -> Result<_> {
-                let mut d = self.decoder(&path)?;
+                let (format, reader) = self.reader(&path)?;
+                let mut d = Self::decoder(reader)?;
                 let (w, h) = d.dimensions();
                 ensure!(
                     w > 0 && h > 0,
                     Text::pair("图像尺寸无效", "Invalid dimensions")
                 );
-                Ok(if d.orientation()?.to_exif() >= 5 {
+                let size = if d.orientation()?.to_exif() >= 5 {
                     [h, w]
                 } else {
                     [w, h]
-                })
+                };
+                Ok((size, format == picture::Format::Gif))
             })();
-            let (size, error) = match size {
-                Ok(s) => (s, None),
+            let (size, gif, error) = match size {
+                Ok((s, gif)) => (s, gif, None),
                 Err(e) if e.is::<PasswordNeeded>() => return Err(e),
-                Err(e) => ([4, 1], Some(Text::image_error(e))),
+                Err(e) => ([4, 1], false, Some(Text::image_error(e))),
             };
-            pages.push(Page { path, size, error });
+            pages.push(Page {
+                path,
+                size,
+                gif,
+                error,
+            });
         }
         ensure!(
             !pages.is_empty(),
@@ -347,13 +381,14 @@ impl Decoder {
     }
 }
 
-// At most one full source page stays decoded. Only visible bands enter GPU memory.
+// One static source page plus a bounded set of visible GIF canvases.
 #[derive(Default)]
 pub struct Decoder {
     password: Option<String>,
     packed: Option<packed::Packed>,
     archive: Option<(PathBuf, zip::ZipArchive<fs::File>)>,
     cached: Option<(PathBuf, DynamicImage)>,
+    players: std::collections::HashMap<usize, picture::gif::Player>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -370,10 +405,16 @@ impl Decoder {
     pub fn band(&mut self, path: &Path, size: [u32; 2], index: u32) -> Result<RgbaImage> {
         if self.cached.as_ref().is_none_or(|(p, _)| p != path) {
             self.cached = None;
-            let mut d = self.decoder(path)?;
-            let orientation = d.orientation()?;
-            let mut img = picture::display_image(DynamicImage::from_decoder(d)?);
-            img.apply_orientation(orientation);
+            let (format, reader) = self.reader(path)?;
+            let img = if format == picture::Format::Gif {
+                picture::gif::first(reader.into_inner())?.into()
+            } else {
+                let mut d = Self::decoder(reader)?;
+                let orientation = d.orientation()?;
+                let mut img = picture::display_image(DynamicImage::from_decoder(d)?);
+                img.apply_orientation(orientation);
+                img
+            };
             ensure!(
                 img.dimensions() == (size[0], size[1]),
                 Text::pair("图片尺寸已更改", "Image dimensions changed")

@@ -10,10 +10,12 @@ Webtoon Viewer 是一款适用于 macOS 和 Windows 的离线条漫阅读器。�
 
 | 图片格式 | 文件后缀 |
 | --- | --- |
-| JPEG、PNG、WebP、BMP、HEIC/HEIF | `.jpg` `.jpeg` `.jfif` `.jpe` `.png` `.apng` `.webp` `.bmp` `.heic` `.heif` |
+| JPEG、PNG、GIF、WebP、BMP、HEIC/HEIF | `.jpg` `.jpeg` `.jfif` `.jpe` `.png` `.apng` `.gif` `.webp` `.bmp` `.heic` `.heif` |
 | TIFF、JPEG 2000 | `.tif` `.tiff` `.jp2` `.j2k` `.j2c` `.jpc` |
 | Netpbm、Farbfeld | `.pnm` `.pbm` `.pgm` `.ppm` `.pam` `.ff` |
 | ICO、TGA、Radiance HDR、DDS | `.ico` `.tga` `.hdr` `.dds` |
+
+**GIF 在单图和漫画中均可自动播放**，按文件中的帧时长和循环次数播放。阅读器逐帧解码，不缓存整段动画。漫画仅播放当前可见的 GIF，滚出画面后释放播放器，再次进入时从头播放。单张 GIF 画布超过 16,777,216 像素时显示首帧。漫画中最多同时播放 8 张，超出播放预算的图片先显示静态画面。
 
 每个文件算一页。APNG 显示默认图，动态 WebP 显示首帧，HEIC/HEIF 显示 HEVC 编码的主静态图。ICO 优先选色深较高、面积较大的图标。漫画中的 TIFF 显示第一幅图，单独打开 TIFF 仍使用切片查看器。
 

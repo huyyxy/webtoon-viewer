@@ -282,6 +282,8 @@ def write_comic(out):
     red.save(pages / "20.webp", save_all=True, append_images=[blue], duration=100, lossless=True)
     red.save(pages / "21.ico", sizes=[(8, 8), red.size])  # RGB PNG without alpha
     red.convert("RGBA").save(pages / "22.ico", sizes=[red.size], bitmap_format="bmp")
+    blue.save(pages / "23.gif")
+    red.save(pages / "24.GIF", save_all=True, append_images=[blue], duration=[80, 120], loop=0)
     with zipfile.ZipFile(out / "mixed.cbz", "w", zipfile.ZIP_DEFLATED) as archive:
         for page in sorted(pages.iterdir()):
             archive.write(page, "chapter/" + page.name)

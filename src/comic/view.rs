@@ -1,4 +1,4 @@
-use super::{Band, Book, Bookmark, Page, band_height};
+use super::{Band, Book, Bookmark, Page, animation, band_height};
 use crate::{
     i18n::Language,
     render,
@@ -21,6 +21,7 @@ pub struct Reader {
     starts: Vec<f64>,
     textures: HashMap<Band, TextureHandle>,
     pending: Vec<Band>,
+    playback: animation::Playback,
     anchor: (usize, f32),
     width: f32,
     fixed_width_px: Option<f32>,
@@ -53,6 +54,7 @@ impl Reader {
             starts: vec![],
             textures: HashMap::new(),
             pending: Vec::new(),
+            playback: Default::default(),
             anchor: (0, 0.),
             width: 0.,
             fixed_width_px: None,
@@ -82,6 +84,7 @@ impl Reader {
         }
         self.textures.clear();
         self.pending.clear();
+        self.playback = Default::default();
         self.width = 0.;
         self.anchor = (0, 0.);
         Plan::Chapter(self.book.chapters[index].clone(), None)
@@ -159,6 +162,33 @@ impl Reader {
                     .insert(band, render::texture(ctx, "comic page band", &img));
             }
             Err(err) => self.pages[band.page].error = Some(crate::i18n::Text::image_error(err)),
+        }
+    }
+    pub fn receive_gif(&mut self, ctx: &egui::Context, update: super::GifUpdate) {
+        self.playback.pending = false;
+        let Some((page, frame)) = update.0 else {
+            return;
+        };
+        match frame {
+            Ok(frame) => {
+                self.playback.displayed(page, &frame);
+                if frame.still {
+                    self.pages[page].gif = false;
+                }
+                for (band, img) in frame.bands {
+                    if let Some(texture) = self.textures.get_mut(&band)
+                        && texture.size() == [img.width() as usize, img.height() as usize]
+                    {
+                        let pixels =
+                            egui::ColorImage::from_rgba_unmultiplied(texture.size(), img.as_raw());
+                        texture.set_partial([0, 0], pixels, egui::TextureOptions::LINEAR);
+                    } else {
+                        self.textures
+                            .insert(band, render::texture(ctx, "comic GIF band", &img));
+                    }
+                }
+            }
+            Err(error) => self.pages[page].error = Some(crate::i18n::Text::image_error(error)),
         }
     }
     // Image jumps stay in this reader. Only chapter changes need the worker.
@@ -490,7 +520,19 @@ impl Reader {
             let mut next = Vec::new();
             let mut budget = PREFETCH_BYTES;
             let mut missing_visible = false;
+            let mut gifs = animation::Visible::default();
             for (offscreen, _, band, bytes) in candidates {
+                if self.pages[band.page].gif {
+                    // Never prefetch animation canvases. Keep just the bands
+                    // currently on screen, or use a still if over budget.
+                    if offscreen {
+                        continue;
+                    }
+                    if gifs.admit(band, self.pages[band.page].size) {
+                        keep.insert(band);
+                        continue;
+                    }
+                }
                 if offscreen {
                     if bytes > budget {
                         continue;
@@ -504,7 +546,17 @@ impl Reader {
                 }
             }
             self.textures.retain(|k, _| keep.contains(k));
-            if !next.is_empty()
+            if self.playback.pending {
+                return;
+            }
+            if self.pending.is_empty()
+                && (!missing_visible || self.playback.needs_release(&gifs))
+                && let Some(request) = self.playback.plan(ui.ctx(), &self.pages, gifs, |b| {
+                    self.textures.contains_key(b)
+                })
+            {
+                *ticket = worker.plan(Plan::ComicGif(request));
+            } else if !next.is_empty()
                 && self
                     .pending
                     .first()
@@ -707,6 +759,7 @@ mod tests {
         reader.install(vec![Page {
             path: "page".into(),
             size: [900, 1200],
+            gif: false,
             error: None,
         }]);
         reader.actual_size();
@@ -781,6 +834,7 @@ mod tests {
         reader.install(vec![Page {
             path: "page.png".into(),
             size: [100, 2000],
+            gif: false,
             error: None,
         }]);
         let pos = egui::pos2(142., 150.);
@@ -863,6 +917,7 @@ mod tests {
                 .map(|size| Page {
                     path: dir.join("page"),
                     size,
+                    gif: false,
                     error: None,
                 })
                 .into(),
@@ -898,6 +953,68 @@ mod tests {
         assert_eq!(rects.len(), 2);
         assert_eq!(rects[0].bottom(), rects[1].top());
         assert_eq!(rects[0].x_range(), rects[1].x_range());
+    }
+
+    #[test]
+    fn gif_worker_advances_visible_texture_and_stops_on_final_frame() -> anyhow::Result<()> {
+        use crate::source::Event;
+        use std::time::Duration;
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path().canonicalize()?;
+        {
+            let file = std::fs::File::create(root.join("1.gif"))?;
+            let mut encoder = ::gif::Encoder::new(file, 2, 2, &[255, 0, 0, 0, 0, 255])?;
+            for index in [0, 1] {
+                let mut frame = ::gif::Frame::from_indexed_pixels(2, 2, vec![index; 4], None);
+                frame.delay = 2;
+                encoder.write_frame(&frame)?;
+            }
+        }
+        let mut reader = Reader::new(
+            Book {
+                root: root.clone(),
+                chapters: vec![root.clone()],
+            },
+            None,
+        );
+        let ctx = egui::Context::default();
+        let worker = Worker::new(ctx.clone());
+        let mut ticket = worker.plan(Plan::Chapter(root, None));
+        let timeout = Duration::from_secs(3);
+        let (_, Event::Pages(pages)) = worker.events.recv_timeout(timeout)? else {
+            panic!("expected GIF chapter");
+        };
+        reader.install(pages);
+        let draw = |reader: &mut Reader, ticket: &mut Ticket| {
+            let _ = ctx.run_ui(Default::default(), |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    reader.show(ui, Language::English, &worker, ticket);
+                });
+            });
+        };
+        let key = Band { page: 0, index: 0 };
+        let mut ids = Vec::new();
+        for channel in [0, 2] {
+            draw(&mut reader, &mut ticket);
+            assert!(reader.playback.pending);
+            let (received, Event::ComicGif(update)) = worker.events.recv_timeout(timeout)? else {
+                panic!("expected an animation update");
+            };
+            assert_eq!(ticket, received);
+            let (_, Ok(frame)) = update.0.as_ref().unwrap() else {
+                panic!("GIF frame failed");
+            };
+            assert_eq!(frame.bands[0].1.get_pixel(0, 0)[channel], 255);
+            reader.receive_gif(&ctx, update);
+            ids.push(reader.textures[&key].id());
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        assert_eq!(ids[0], ids[1]);
+        draw(&mut reader, &mut ticket);
+        assert!(!reader.playback.pending);
+        assert!(matches!(reader.change(0), Plan::Chapter(_, _)));
+        assert!(reader.textures.is_empty());
+        Ok(())
     }
 
     #[test]

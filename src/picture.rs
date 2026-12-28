@@ -1,4 +1,5 @@
 //! Shared format detection for individual images and loose or archived comic pages.
+pub mod gif;
 mod jp2;
 
 use byteorder::{BigEndian, LittleEndian, ReadBytesExt};
@@ -10,16 +11,17 @@ use std::{
 };
 
 pub const EXTENSIONS: &[&str] = &[
-    "jpg", "jpeg", "jfif", "jpe", "png", "apng", "webp", "bmp", "heic", "heif", "tif", "tiff",
-    "jp2", "j2k", "j2c", "jpc", "ico", "tga", "pnm", "pbm", "pgm", "ppm", "pam", "ff", "hdr",
-    "dds",
+    "jpg", "jpeg", "jfif", "jpe", "png", "apng", "gif", "webp", "bmp", "heic", "heif", "tif",
+    "tiff", "jp2", "j2k", "j2c", "jpc", "ico", "tga", "pnm", "pbm", "pgm", "ppm", "pam", "ff",
+    "hdr", "dds",
 ];
-pub const LABEL: &str = "JPEG / PNG / APNG / WebP / BMP / HEIC / HEIF / TIFF / JPEG 2000 / ICO / TGA / PNM / PAM / Farbfeld / HDR / DDS";
+pub const LABEL: &str = "JPEG / PNG / APNG / GIF / WebP / BMP / HEIC / HEIF / TIFF / JPEG 2000 / ICO / TGA / PNM / PAM / Farbfeld / HDR / DDS";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
     Jpeg,
     Png,
+    Gif,
     WebP,
     Bmp,
     Heic,
@@ -51,6 +53,7 @@ pub fn reader<R: BufRead + Seek>(
         let format = match builtin {
             ImageFormat::Jpeg => Format::Jpeg,
             ImageFormat::Png => Format::Png,
+            ImageFormat::Gif => Format::Gif,
             ImageFormat::WebP => Format::WebP,
             ImageFormat::Bmp => Format::Bmp,
             ImageFormat::Ico => Format::Ico,

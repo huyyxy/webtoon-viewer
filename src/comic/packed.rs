@@ -14,12 +14,10 @@ pub(super) struct Packed {
 }
 
 impl Packed {
-    pub fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
+    pub fn member(&mut self, path: &Path) -> io::Result<io::Take<&mut File>> {
         let &(start, len) = self.pages.get(path).ok_or(io::ErrorKind::NotFound)?;
         self.file.seek(SeekFrom::Start(start))?;
-        let mut bytes = vec![0; len as usize];
-        self.file.read_exact(&mut bytes)?;
-        Ok(bytes)
+        Ok((&mut self.file).take(len))
     }
 
     pub fn open(
