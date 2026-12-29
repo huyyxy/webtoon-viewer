@@ -46,6 +46,24 @@ impl Camera {
         self.auto_fit = false;
     }
 
+    pub fn fit_width_at_top(&mut self, rect: Rect, [w, h]: [f64; 2]) {
+        self.scale = (f64::from(rect.width()) / w).min(48.);
+        self.center = [
+            w * 0.5,
+            (f64::from(rect.height()) / self.scale).min(h) * 0.5,
+        ];
+        self.auto_fit = false;
+    }
+
+    pub fn scroll_vertical(&mut self, delta: f32, rect: Rect, height: f64) {
+        let half = f64::from(rect.height()) * 0.5 / self.scale;
+        if height > 2. * half {
+            self.center[1] =
+                (self.center[1] - f64::from(delta) / self.scale).clamp(half, height - half);
+            self.auto_fit = false;
+        }
+    }
+
     pub fn scale_for_toolbar(&mut self, factor: f64, rect: Rect) {
         if rect.is_positive() {
             self.scale = (self.scale * factor).clamp(1e-9, self.scale.max(48.0));
@@ -555,6 +573,24 @@ impl egui_wgpu::CallbackTrait for GrayCallback {
 #[cfg(test)]
 mod camera_tests {
     use super::*;
+    #[test]
+    fn long_image_opens_at_top_and_stops_scrolling_at_both_ends() {
+        let rect = Rect::from_min_size(pos2(10., 20.), vec2(961., 750.));
+        let size = [1200., 91980.];
+        let mut cam = Camera::default();
+        cam.fit_width_at_top(rect, size);
+        let image = cam.project(rect, [0., 0., size[0], size[1]]);
+        assert_eq!(image.min, rect.min);
+        assert_eq!(image.width(), rect.width());
+        cam.scroll_vertical(-500., rect, size[1]);
+        assert!((cam.visible(rect)[1] * cam.pixel_scale() - 500.).abs() < 0.001);
+        cam.scroll_vertical(-100000., rect, size[1]);
+        assert!((cam.visible(rect)[3] - size[1]).abs() < 0.001);
+        cam.scroll_vertical(100000., rect, size[1]);
+        assert!(cam.visible(rect)[1].abs() < 0.001);
+        cam.fit(rect, size);
+        assert!(cam.visible(rect)[1] < 0. && cam.visible(rect)[3] > size[1]);
+    }
     #[test]
     fn native_scale_preserves_center_and_pixel_aspect() {
         let rect = Rect::from_min_size(Pos2::ZERO, vec2(600., 400.));

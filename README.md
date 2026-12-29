@@ -98,7 +98,11 @@ Open the palette icon in the upper-right toolbar to choose from 14 appearance th
 
 In these viewing modes, double-click the canvas or press **F** to fit the image. For individual images over 16,777,216 pixels, the viewer prepares a window-sized preview first. Non-interlaced PNGs and many WebP images appear in strips. Zoom in or move the pointer over the image and pause to request original detail and inspect exact pixels. The viewer automatically reduces preview resolution and cache sizes on lower-spec computers. Previews are cached only in memory.
 
-Full-resolution viewing supports up to 67,108,864 pixels and 256 MiB of decoded samples. Some larger images can open in preview-only mode, indicated by **Preview** in the status bar. See [format coverage](docs/compatibility.md) for limits, slide samples and DICOM transfer syntaxes.
+**Open long PNGs directly without splitting them.** Standalone non-interlaced 8-bit RGB and RGBA PNGs beyond the usual 67,108,864-pixel or 256 MiB decode budget use a temporary file for full-resolution viewing, up to 268,435,456 pixels. When the image is at least four times as tall as it is wide, it opens at the top, fitted to the window width. Scroll to read, Shift-scroll or pinch to zoom, and press **F** for the full overview.
+
+When the longer side of a single image is at least four times the shorter side and only part of the image is visible, the sidebar switches to the **Long image navigator**. Click or drag the progress bar to jump, drag the yellow frame in the nearby preview to fine-tune the view, or use **Previous screen** and **Next screen** to move one screen at a time. For horizontal images, the bar runs below the preview.
+
+The temporary file uses 3 or 4 bytes per pixel and is released on close or when switching images. If temporary storage runs out, the status bar shows **Preview** and the overview remains available. Masks and other single-image formats retain the usual decode limits. See [format coverage](docs/compatibility.md) for details.
 
 ## Run and package from source
 

@@ -5,11 +5,18 @@ use crate::{
 };
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, vec2};
 
+mod strip;
+
+pub(crate) fn is_long([w, h]: [f64; 2]) -> bool {
+    w.max(h) >= 4.0 * w.min(h)
+}
+
 #[derive(Default)]
 pub(super) struct Navigator {
     // World coordinates of the main canvas edges, including its margins.
     visible: Option<[f64; 4]>,
     grab: [f64; 2],
+    frozen: Option<strip::Map>,
 }
 impl Navigator {
     pub(super) fn update(&mut self, visible: [f64; 4]) -> bool {
@@ -20,6 +27,43 @@ impl Navigator {
         self.visible.is_some_and(|[left, top, right, bottom]| {
             left > 0. || top > 0. || right < w || bottom < h
         })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn show_with_detail(
+        &mut self,
+        ui: &mut egui::Ui,
+        camera: &mut Camera,
+        size: [f64; 2],
+        preview: Option<&egui::TextureHandle>,
+        lang: Language,
+        p: Palette,
+        paint: impl FnOnce(&egui::Painter, Rect, [f64; 4]),
+    ) {
+        if is_long(size)
+            && let (Some(visible), Some(texture)) = (self.visible, preview)
+        {
+            let view = strip::View::new(size, visible);
+            view.show(ui, self, camera, lang, p, |painter, rect, bounds| {
+                let uv = |i| {
+                    Pos2::new(
+                        (bounds[i] / size[0]) as f32,
+                        (bounds[i + 1] / size[1]) as f32,
+                    )
+                };
+                painter.rect_filled(rect, 0., Color32::WHITE);
+                painter.image(
+                    texture.id(),
+                    rect,
+                    Rect::from_min_max(uv(0), uv(2)),
+                    Color32::WHITE,
+                );
+                paint(painter, rect, bounds);
+            });
+        } else {
+            crate::theme::section_title(ui, p, lang.ui_text("全景导航", "Image navigator"));
+            self.show(ui, camera, size, preview, lang, p);
+        }
     }
 
     pub(super) fn show(

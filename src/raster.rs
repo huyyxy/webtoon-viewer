@@ -1,3 +1,4 @@
+mod bands;
 mod canvas;
 mod load;
 mod metadata;
@@ -29,6 +30,9 @@ pub struct Raster {
     size: (u32, u32),
     metadata: Metadata,
     original: Option<Arc<Pixels>>,
+    // Oversized truecolor PNGs retain their rows outside the in-memory
+    // original used by masks. Only the worker reads the file during viewing.
+    bands: Option<Arc<bands::Bands>>,
     detail: Option<Key>,
 }
 
@@ -112,6 +116,24 @@ fn read_samples(
     Ok(Some(values))
 }
 impl Pixels {
+    fn thumbnail(&self, [l, t, r, b]: [u32; 4], style: Style) -> egui::ColorImage {
+        let (w, h) = (r - l, b - t);
+        let scale = (512.0 / f64::from(w.max(h))).min(1.0);
+        let width = (f64::from(w) * scale).round().max(1.0) as u32;
+        let height = (f64::from(h) * scale).round().max(1.0) as u32;
+        // Sample source pixel centers before applying the same palette as the canvas.
+        let sample = |i: u32, src: u32, dst: u32| {
+            ((u64::from(2 * i + 1) * u64::from(src)) / (2 * u64::from(dst))) as u32
+        };
+        let mut pixels = Vec::with_capacity((width * height) as usize);
+        for y in 0..height {
+            let sy = t + sample(y, h, height);
+            for x in 0..width {
+                pixels.push(self.pixel(l + sample(x, w, width), sy, style));
+            }
+        }
+        egui::ColorImage::new([width as usize, height as usize], pixels)
+    }
     fn class_ids(&self, cancelled: impl Fn() -> bool) -> Vec<u32> {
         let mut ids = BTreeSet::new();
         'scan: for y in 0..self.display.height() {
@@ -152,30 +174,35 @@ impl Pixels {
     }
 }
 impl Raster {
-    pub fn inspect(&self) -> String {
+    pub fn inspect(&self) -> Result<String> {
         let (w, h) = self.size;
-        let Some(pixels) = &self.original else {
-            return format!("{:?} · {w} × {h} · preview only", self.format);
-        };
         let (x, y) = (w / 2, h / 2);
-        let mut summary = format!(
-            "{:?} · {w} × {h} · center ({x}, {y}) RGBA {:?}",
-            self.format,
+        let rgba = if let Some(bands) = &self.bands {
+            bands.read_rect(x, y, 1, 1, &|| false)?.get_pixel(0, 0).0
+        } else if let Some(pixels) = &self.original {
             pixels.display.get_pixel(x, y).0
+        } else {
+            return Ok(format!("{:?} · {w} × {h} · preview only", self.format));
+        };
+        let mut summary = format!(
+            "{:?} · {w} × {h} · center ({x}, {y}) RGBA {rgba:?}",
+            self.format
         );
-        if pixels.samples.is_some() {
+        if let Some(pixels) = &self.original
+            && pixels.samples.is_some()
+        {
             summary.push_str(&format!(" · value {}", pixels.id(x, y, false)));
         } else if self.format == Format::Png {
             summary.push_str(&format!(
                 " · Aura ID {} class {}",
-                pixels.id(x, y, true),
-                pixels.display.get_pixel(x, y)[2]
+                u16::from_be_bytes([rgba[0], rgba[1]]),
+                rgba[2]
             ));
         }
         for (_, key, value) in &self.metadata.0 {
             summary.push_str(&format!("\n{key}: {}", value.get(Language::English)));
         }
-        summary
+        Ok(summary)
     }
 }
 #[derive(PartialEq, Eq, Copy, Clone)]
@@ -201,8 +228,10 @@ struct Style {
 }
 pub struct View {
     large: Option<canvas::Canvas>,
+    open_at_top: bool,
     navigator: crate::navigator::Navigator,
     preview: Option<egui::TextureHandle>,
+    local_preview: Option<([u32; 4], egui::TextureHandle)>,
     data: Raster,
     mode: Mode,
     aura: bool,
@@ -216,8 +245,10 @@ impl View {
     pub fn new(data: Raster) -> Self {
         Self {
             large: None,
+            open_at_top: false,
             navigator: Default::default(),
             preview: None,
+            local_preview: None,
             aura: data.original.as_ref().is_none_or(|p| p.samples.is_none()),
             data,
             mode: Mode::Original,
@@ -252,7 +283,6 @@ impl View {
         let size = self.size();
         if self.navigator.image_is_clipped(size) {
             crate::theme::section_divider(ui, palette);
-            crate::theme::section_title(ui, palette, l.ui_text("全景导航", "Image navigator"));
             if self.preview.is_none()
                 && self.data.original.is_some()
                 && (self.large.is_none() || self.mode != Mode::Original)
@@ -263,15 +293,54 @@ impl View {
                     self.texture_options(),
                 ));
             }
-            self.navigator.show(
+            let preview = self
+                .preview
+                .clone()
+                .or_else(|| self.large.as_ref().map(|c| c.texture.clone()));
+            let style = self.style();
+            let options = self.texture_options();
+            self.navigator.show_with_detail(
                 ui,
                 camera,
                 size,
-                self.preview
-                    .as_ref()
-                    .or_else(|| self.large.as_ref().map(|c| &c.texture)),
+                preview.as_ref(),
                 l,
                 palette,
+                |p, rect, bounds| {
+                    if let Some(large) = &mut self.large {
+                        large.navigator(p, rect, bounds, self.data.size);
+                    } else if let Some(original) = &self.data.original
+                        && p.is_visible()
+                        && p.clip_rect().intersects(rect)
+                    {
+                        // Small rasters already live in memory. Keep one cropped
+                        // thumbnail and discard it on pan, palette or GIF change.
+                        let (w, h) = self.data.size;
+                        let [l, t, r, b] = bounds;
+                        let region = [
+                            l as u32,
+                            t as u32,
+                            (r.ceil() as u32).min(w),
+                            (b.ceil() as u32).min(h),
+                        ];
+                        if region[0] >= region[2] || region[1] >= region[3] {
+                            return;
+                        }
+                        if self
+                            .local_preview
+                            .as_ref()
+                            .is_none_or(|(key, _)| *key != region)
+                        {
+                            let image = original.thumbnail(region, style);
+                            self.local_preview = Some((
+                                region,
+                                p.ctx().load_texture("nearby raster", image, options),
+                            ));
+                        }
+                        p.rect_filled(rect, 0., Color32::WHITE);
+                        paint_texture(p, &self.local_preview.as_ref().unwrap().1, rect);
+                    }
+                },
             );
             let zoom = camera.pixel_scale() * f64::from(ui.ctx().pixels_per_point()) * 100.;
             crate::theme::kv_row(
@@ -346,6 +415,7 @@ impl View {
             large.invalidate();
         }
         self.preview = None;
+        self.local_preview = None;
     }
 
     fn texture_options(&self) -> egui::TextureOptions {
@@ -358,21 +428,11 @@ impl View {
 
     fn overview_pixels(&self) -> egui::ColorImage {
         let (w, h) = self.data.size;
-        let scale = (512.0 / f64::from(w.max(h))).min(1.0);
-        let width = (f64::from(w) * scale).round().max(1.0) as u32;
-        let height = (f64::from(h) * scale).round().max(1.0) as u32;
-        // Sample source pixel centers before applying the same palette as the canvas.
-        let sample = |i: u32, src: u32, dst: u32| {
-            ((u64::from(2 * i + 1) * u64::from(src)) / (2 * u64::from(dst))) as u32
-        };
-        let mut pixels = Vec::with_capacity((width * height) as usize);
-        for y in 0..height {
-            let sy = sample(y, h, height);
-            for x in 0..width {
-                pixels.push(self.pixel(sample(x, w, width), sy));
-            }
-        }
-        egui::ColorImage::new([width as usize, height as usize], pixels)
+        self.data
+            .original
+            .as_ref()
+            .unwrap()
+            .thumbnail([0, 0, w, h], self.style())
     }
 
     fn aura(&self) -> bool {
@@ -398,6 +458,7 @@ impl View {
             size: strip.size,
             metadata: Metadata::default(),
             original: None,
+            bands: None,
             detail: None,
         });
         view.large = Some(canvas::Canvas::new(ctx, strip, budget));
@@ -413,6 +474,14 @@ impl View {
             self.aura = false;
         }
         self.data = image;
+        self.open_at_top = self.long_png();
+    }
+    pub fn long_png(&self) -> bool {
+        let (w, h) = self.data.size;
+        self.data.bands.is_some() && h >= 4 * w
+    }
+    pub fn take_open_at_top(&mut self) -> bool {
+        std::mem::take(&mut self.open_at_top)
     }
     pub fn gif_frame(
         &mut self,
@@ -426,6 +495,7 @@ impl View {
                 samples: None,
             }));
             self.preview = None;
+            self.local_preview = None;
             self.gif_dirty = true;
         }
         self.gif_deadline = delay.map(|delay| {
@@ -442,7 +512,14 @@ impl View {
         }
     }
     pub fn preview_only(&self) -> bool {
-        self.data.original.is_none() && self.data.detail.is_none()
+        self.data.original.is_none() && self.data.bands.is_none() && self.data.detail.is_none()
+    }
+    pub fn bands_failed(&mut self, error: anyhow::Error) {
+        self.data.bands = None;
+        self.data
+            .metadata
+            .add("高清缓存失败", "Detail cache failed", error);
+        self.invalidate_colors();
     }
     pub fn draw(
         &mut self,
@@ -458,9 +535,13 @@ impl View {
         }
         let area = camera.project(rect, [0., 0., w.into(), h.into()]);
         let hover = response.hover_pos().filter(|p| area.contains(*p));
-        if let (Some(pos), Some(pixels)) = (hover, &self.data.original) {
-            let x = (((pos.x - area.left()) / area.width() * w as f32) as u32).min(w - 1);
-            let y = (((pos.y - area.top()) / area.height() * h as f32) as u32).min(h - 1);
+        let point = hover.map(|pos| {
+            (
+                (((pos.x - area.left()) / area.width() * w as f32) as u32).min(w - 1),
+                (((pos.y - area.top()) / area.height() * h as f32) as u32).min(h - 1),
+            )
+        });
+        if let (Some((x, y)), Some(pixels)) = (point, &self.data.original) {
             let id = pixels.id(x, y, self.aura());
             let value = if self.mode == Mode::Original && pixels.samples.is_none() {
                 format!("RGBA {:?}", pixels.display.get_pixel(x, y).0)
@@ -481,6 +562,12 @@ impl View {
                 self.invalidate_colors();
                 p.ctx().request_repaint();
             }
+        } else if let Some((x, y)) = point
+            && let Some(rgba) = self.large.as_ref().and_then(|canvas| canvas.sample((x, y)))
+        {
+            response
+                .clone()
+                .on_hover_text_at_pointer(format!("({x}, {y}) · RGBA {rgba:?}"));
         }
         let style = self.style();
         if self.large.is_some()
@@ -502,7 +589,7 @@ impl View {
                 &mut self.data,
                 style,
                 self.preview.as_ref(),
-                hover,
+                point,
             );
         }
         const TILE: u32 = 512;
@@ -573,6 +660,7 @@ mod tests {
                 format,
                 metadata: Metadata::default(),
                 size: (800, 400),
+                bands: None,
                 detail: None,
                 original: Some(Arc::new(Pixels {
                     display: image::RgbaImage::new(800, 400).into(),
@@ -605,6 +693,7 @@ mod tests {
     fn switching_modes_preserves_ids_and_highlights_only_the_selected_instance() {
         let mut view = View::new(Raster {
             size: (4, 1),
+            bands: None,
             detail: None,
             format: Format::Png,
             metadata: Metadata::default(),

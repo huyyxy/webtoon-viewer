@@ -1,10 +1,12 @@
 //! A resolution-independent preview plus a bounded working set of detail tiles.
-use super::{Budget, Mode, Pixels, Raster, Strip, Style};
+use super::{Budget, Mode, Pixels, Raster, Strip, Style, bands::Bands};
 use crate::{
     render::{Camera, paint_texture},
     source::Plan,
 };
-use eframe::egui::{self, Color32, ColorImage, Pos2, Rect, TextureHandle, TextureOptions, pos2};
+use anyhow::{Result, ensure};
+use eframe::egui::{self, Color32, ColorImage, Rect, TextureHandle, TextureOptions, pos2};
+use image::GenericImageView;
 use std::{
     collections::HashMap,
     sync::Arc,
@@ -12,50 +14,85 @@ use std::{
 };
 
 const SIDE: u32 = 512;
+fn detail_step(scale: f64) -> u32 {
+    if scale <= 0.25 {
+        4
+    } else if scale <= 0.5 {
+        2
+    } else {
+        1
+    }
+}
 // Source origin and the number of source pixels per texture pixel.
 type Tile = (u32, u32, u32);
 
+type Point = (u32, u32);
+type Sample = (Point, [u8; 4]);
+
+enum Source {
+    Memory(Arc<Pixels>),
+    Bands(Arc<Bands>),
+}
+
 pub struct TileRequest {
-    original: Arc<Pixels>,
+    source: Source,
+    sample: Option<Point>,
     style: Style,
     tiles: Vec<Tile>,
     scan_classes: bool,
 }
 pub struct TileBatch {
+    sample: Option<Sample>,
     style: Style,
     items: Vec<(Tile, ColorImage)>,
     classes: Option<Vec<u32>>,
 }
 impl TileRequest {
-    pub fn prepare(self, cancelled: impl Fn() -> bool) -> TileBatch {
+    pub fn prepare(self, cancelled: impl Fn() -> bool) -> Result<TileBatch> {
         let mut items = Vec::new();
-        let img = &self.original.display;
+        let mut sample = None;
+        let size = match &self.source {
+            Source::Memory(original) => original.display.dimensions(),
+            Source::Bands(bands) => {
+                if let Some((x, y)) = self.sample {
+                    let pixel = bands.read_rect(x, y, 1, 1, &cancelled)?.get_pixel(0, 0).0;
+                    sample = Some(((x, y), pixel));
+                }
+                bands.size()
+            }
+        };
         for (x, y, step) in self.tiles {
-            let (w, h) = (
-                (SIDE * step).min(img.width() - x),
-                (SIDE * step).min(img.height() - y),
-            );
+            let (w, h) = ((SIDE * step).min(size.0 - x), (SIDE * step).min(size.1 - y));
+            // Only one source rectangle is resident at a time, even when a
+            // batch contains several downsampled tiles.
+            let region;
+            let (pixels, x0, y0) = match &self.source {
+                Source::Memory(original) => (original.as_ref(), x, y),
+                Source::Bands(bands) => {
+                    region = Pixels {
+                        display: bands.read_rect(x, y, w, h, &cancelled)?,
+                        samples: None,
+                    };
+                    (&region, 0, 0)
+                }
+            };
             let dims = [w.div_ceil(step) as usize, h.div_ceil(step) as usize];
             let mut colors = Vec::with_capacity(dims[0] * dims[1]);
-            for j in (y..y + h).step_by(step as usize) {
-                if (j - y) % 32 == 0 && cancelled() {
-                    return TileBatch {
-                        style: self.style,
-                        items: vec![],
-                        classes: None,
-                    };
+            for j in (y0..y0 + h).step_by(step as usize) {
+                if (j - y0) % 32 == 0 {
+                    ensure!(!cancelled(), "Cancelled");
                 }
-                for i in (x..x + w).step_by(step as usize) {
+                for i in (x0..x0 + w).step_by(step as usize) {
                     if step == 1 || self.style.mode != Mode::Original {
-                        colors.push(self.original.pixel(i, j, self.style));
+                        colors.push(pixels.pixel(i, j, self.style));
                     } else {
                         // Average premultiplied samples so transparent pixels
                         // cannot leak hidden RGB into the smaller texture.
                         let mut sum = [0u32; 4];
                         let mut n = 0;
-                        for sy in j..(j + step).min(y + h) {
-                            for sx in i..(i + step).min(x + w) {
-                                let pixel = self.original.pixel(sx, sy, self.style).to_array();
+                        for sy in j..(j + step).min(y0 + h) {
+                            for sx in i..(i + step).min(x0 + w) {
+                                let pixel = pixels.pixel(sx, sy, self.style).to_array();
                                 for c in 0..4 {
                                     sum[c] += u32::from(pixel[c]);
                                 }
@@ -69,13 +106,16 @@ impl TileRequest {
             }
             items.push(((x, y, step), ColorImage::new(dims, colors)));
         }
-        TileBatch {
+        let classes = match self.source {
+            Source::Memory(original) if self.scan_classes => Some(original.class_ids(cancelled)),
+            _ => None,
+        };
+        Ok(TileBatch {
+            sample,
             style: self.style,
             items,
-            classes: self
-                .scan_classes
-                .then(|| self.original.class_ids(cancelled)),
-        }
+            classes,
+        })
     }
 }
 
@@ -83,8 +123,11 @@ pub(super) struct Canvas {
     pub texture: TextureHandle,
     budget: Budget,
     pending: bool,
+    inspected: Option<Sample>,
     classes_ready: bool,
     tiles: HashMap<Tile, (TextureHandle, u64)>,
+    // Requested by the sidebar, consumed by the canvas in the same frame.
+    nearby: Vec<Tile>,
     clock: u64,
     hover_since: Option<Instant>,
 }
@@ -104,8 +147,10 @@ impl Canvas {
             texture,
             budget,
             pending: false,
+            inspected: None,
             classes_ready: false,
             tiles: HashMap::new(),
+            nearby: Vec::new(),
             clock: 0,
             hover_since: None,
         }
@@ -116,8 +161,63 @@ impl Canvas {
                 .set_partial([0, strip.y as usize], strip.pixels, TextureOptions::LINEAR);
         }
     }
+    pub fn sample(&self, point: Point) -> Option<[u8; 4]> {
+        self.inspected
+            .filter(|(p, _)| *p == point)
+            .map(|(_, rgba)| rgba)
+    }
     pub fn invalidate(&mut self) {
+        self.inspected = None;
         self.tiles.clear();
+        self.nearby.clear();
+    }
+
+    // The full preview of a very tall PNG can be only a few pixels wide.
+    // Reuse the regular detail cache and worker for just the nearby screens.
+    pub fn navigator(
+        &mut self,
+        p: &egui::Painter,
+        rect: Rect,
+        [l, t, r, b]: [f64; 4],
+        (w, h): (u32, u32),
+    ) {
+        self.nearby.clear();
+        if !p.is_visible() || !p.clip_rect().intersects(rect) || !rect.is_positive() {
+            return;
+        }
+        let scale = f64::from(rect.width() * p.ctx().pixels_per_point()) / (r - l);
+        let step = detail_step(scale);
+        let span = SIDE * step;
+        let start = |v: f64| (v as u32 / span) * span;
+        let xs = (start(l)..(r.ceil() as u32).min(w)).step_by(span as usize);
+        let ys = (start(t)..(b.ceil() as u32).min(h)).step_by(span as usize);
+        // Near "fit image", stay with the overview instead of walking through
+        // the entire file for a representation smaller than the main canvas.
+        if xs.len() * ys.len() > 8 {
+            return;
+        }
+        let project = |x: u32, y: u32| {
+            pos2(
+                rect.left() + rect.width() * ((f64::from(x) - l) / (r - l)) as f32,
+                rect.top() + rect.height() * ((f64::from(y) - t) / (b - t)) as f32,
+            )
+        };
+        let p = p.with_clip_rect(rect);
+        for y in ys {
+            for x in xs.clone() {
+                let key = (x, y, step);
+                self.nearby.push(key);
+                if let Some((tile, _)) = self.tiles.get(&key) {
+                    let dst = Rect::from_min_max(
+                        project(x, y),
+                        project((x + span).min(w), (y + span).min(h)),
+                    );
+                    // Don't blend transparent pixels over their own overview.
+                    p.rect_filled(dst, 0., Color32::WHITE);
+                    paint_texture(&p, tile, dst);
+                }
+            }
+        }
     }
     pub fn install(
         &mut self,
@@ -128,6 +228,9 @@ impl Canvas {
         self.pending = false;
         if batch.style != style {
             return None;
+        }
+        if batch.sample.is_some() {
+            self.inspected = batch.sample;
         }
         let options = if style.mode == Mode::Original {
             TextureOptions::LINEAR
@@ -164,9 +267,10 @@ impl Canvas {
         data: &mut Raster,
         style: Style,
         mask: Option<&TextureHandle>,
-        hover: Option<Pos2>,
+        hover: Option<Point>,
     ) -> Option<Plan> {
         let (w, h) = data.size;
+        let nearby = std::mem::take(&mut self.nearby);
         let area = camera.project(rect, [0., 0., w.into(), h.into()]);
         let texture = mask.unwrap_or(&self.texture);
         let scale = camera.pixel_scale() * f64::from(p.ctx().pixels_per_point());
@@ -174,7 +278,7 @@ impl Canvas {
         let zoomed = !(camera.auto_fit && self.budget.low)
             && scale > preview_scale * (if camera.auto_fit { 1.15 } else { 1.02 });
         let want_tiles = zoomed || style.mode != Mode::Original;
-        if data.original.is_none() {
+        if data.original.is_none() && data.bands.is_none() {
             paint_texture(p, texture, area);
             // Don't start another decode just because the cursor was sitting
             // over the window when a file was opened.
@@ -195,22 +299,17 @@ impl Canvas {
             }
             return None;
         }
+        let sample = hover.filter(|&point| data.bands.is_some() && self.sample(point).is_none());
         if !want_tiles || !area.intersects(rect) {
             paint_texture(p, texture, area);
-            return None;
+            return self.request(data, style, vec![], sample);
         }
 
         self.clock += 1;
         let [l, t, r, b] = camera.visible(rect);
         // At intermediate zoom use a smaller detail level to cover the
         // viewport within budget. Actual Size always uses exact source pixels.
-        let step = if scale <= 0.25 {
-            4
-        } else if scale <= 0.5 {
-            2
-        } else {
-            1
-        };
+        let step = detail_step(scale);
         let span = SIDE * step;
         let start = |v: f64| (v.max(0.) as u32 / span) * span;
         let mut visible = Vec::new();
@@ -221,9 +320,9 @@ impl Canvas {
         }
         // Keep the most useful tiles resident even if the zoom level exposes
         // more source pixels than the entire texture budget.
-        let center = hover.unwrap_or_else(|| rect.center());
-        let src_x = ((center.x - area.left()) / area.width()) * w as f32;
-        let src_y = ((center.y - area.top()) / area.height()) * h as f32;
+        let (src_x, src_y) = hover
+            .map(|(x, y)| (x as f32, y as f32))
+            .unwrap_or((((l + r) * 0.5) as f32, ((t + b) * 0.5) as f32));
         visible.sort_unstable_by_key(|&(x, y)| {
             let dx = x as f32 + span as f32 / 2. - src_x;
             let dy = y as f32 + span as f32 / 2. - src_y;
@@ -255,16 +354,70 @@ impl Canvas {
                 }
             }
         }
-        if self.pending || missing.is_empty() {
-            return None;
+        // Only read ahead once the visible set is sharp. Keep the preceding
+        // and following rows inside the same LRU budget as visible textures.
+        let mut spare = self.budget.tile_count().saturating_sub(visible.len());
+        if data.bands.is_some() && missing.is_empty() && !self.pending {
+            let above = start(t).checked_sub(span);
+            let below = b.ceil().min(h.into()) as u32;
+            let below = below.div_ceil(span) * span;
+            let neighbors = [Some(below).filter(|&y| y < h), above]
+                .into_iter()
+                .flatten()
+                .flat_map(|y| {
+                    (start(l)..(r.ceil() as u32).min(w))
+                        .step_by(span as usize)
+                        .map(move |x| (x, y, step))
+                });
+            for key in neighbors.take(spare) {
+                spare -= 1;
+                if let Some((_, used)) = self.tiles.get_mut(&key) {
+                    *used = self.clock;
+                } else {
+                    missing.push(key);
+                }
+            }
+        }
+        // Keep visible and read-ahead tiles first. At most one additional
+        // downsampling job at a time keeps the worker responsive to a jump.
+        if missing.is_empty() && !self.pending {
+            for key in nearby.into_iter().take(spare) {
+                if let Some((_, used)) = self.tiles.get_mut(&key) {
+                    *used = self.clock;
+                } else if missing.is_empty() {
+                    missing.push(key);
+                }
+            }
         }
         missing.truncate(if self.budget.low || step > 1 { 2 } else { 4 });
+        self.request(data, style, missing, sample)
+    }
+
+    fn request(
+        &mut self,
+        data: &Raster,
+        style: Style,
+        tiles: Vec<Tile>,
+        sample: Option<Point>,
+    ) -> Option<Plan> {
+        if self.pending || (tiles.is_empty() && sample.is_none()) {
+            return None;
+        }
+        let source = if let Some(bands) = &data.bands {
+            Source::Bands(bands.clone())
+        } else {
+            Source::Memory(data.original.as_ref()?.clone())
+        };
         self.pending = true;
         Some(Plan::RasterTiles(TileRequest {
-            original: data.original.as_ref().unwrap().clone(),
+            source,
+            sample,
             style,
-            tiles: missing,
+            tiles,
             scan_classes: style.mode == Mode::Class && !self.classes_ready,
         }))
     }
 }
+
+#[cfg(test)]
+mod long_png_tests;

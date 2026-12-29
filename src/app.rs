@@ -286,7 +286,10 @@ impl Viewer {
                 }
                 Event::RasterTiles(batch) if ticket == self.ticket => {
                     if let Content::Raster(view) = &mut self.content {
-                        view.tiles(ctx, batch);
+                        match batch {
+                            Ok(batch) => view.tiles(ctx, batch),
+                            Err(error) => view.bands_failed(error),
+                        }
                     }
                 }
                 Event::Raster(image) if ticket == self.ticket => {
@@ -1003,6 +1006,7 @@ impl Viewer {
                     }),
                     Content::Comic(_) | Content::Empty => None,
                 };
+                let long_png = matches!(&self.content, Content::Raster(view) if view.long_png());
                 let line_scroll_speed = ctx.options(|o| o.input_options.line_scroll_speed);
                 let (scroll, pinch, modifiers) = ctx.input(|i| {
                     (
@@ -1013,6 +1017,7 @@ impl Viewer {
                                 let egui::Event::MouseWheel {
                                     unit,
                                     delta,
+                                    modifiers,
                                     phase: egui::TouchPhase::Move,
                                     ..
                                 } = event
@@ -1024,7 +1029,12 @@ impl Viewer {
                                     egui::MouseWheelUnit::Line => line_scroll_speed,
                                     egui::MouseWheelUnit::Page => i.content_rect().height(),
                                 };
-                                Some(delta.y * scale)
+                                let dy = if long_png && modifiers.shift && delta.y == 0. {
+                                    delta.x
+                                } else {
+                                    delta.y
+                                };
+                                Some(dy * scale)
                             })
                             .sum::<f32>(),
                         i.zoom_delta(),
@@ -1032,11 +1042,18 @@ impl Viewer {
                     )
                 });
                 let on_canvas = response.hovered();
-                let zoom_scroll = !matches!(&self.content, Content::Exam(_))
+                let zoom_scroll = (!long_png && !matches!(&self.content, Content::Exam(_)))
                     || modifiers.shift
                     || modifiers.command;
                 if let Some(size) = size {
-                    if self.camera.auto_fit {
+                    // Only the initial view uses reading width. Preserve a
+                    // user zoom during loading and keep F as the full overview.
+                    if let Content::Raster(view) = &mut self.content
+                        && view.take_open_at_top()
+                        && self.camera.auto_fit
+                    {
+                        self.camera.fit_width_at_top(rect, size);
+                    } else if self.camera.auto_fit {
                         self.camera.fit(rect, size);
                     }
                     if actual_size {
@@ -1049,6 +1066,9 @@ impl Viewer {
                         || response.dragged_by(egui::PointerButton::Middle)
                     {
                         self.camera.translate(response.drag_delta(), size, rect);
+                    }
+                    if long_png && on_canvas && !zoom_scroll && pinch == 1.0 && scroll != 0.0 {
+                        self.camera.scroll_vertical(scroll, rect, size[1]);
                     }
                     if on_canvas && (pinch != 1.0 || (scroll != 0.0 && zoom_scroll)) {
                         let anchor = response.hover_pos().unwrap_or(rect.center());

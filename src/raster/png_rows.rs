@@ -1,5 +1,6 @@
 //! Preview a non-interlaced PNG in a single pass. Only RGB(A)8 may keep its
 //! rows for later inspection. Other PNGs need a separate, sample-preserving read.
+use super::bands;
 use anyhow::{Context, Result, ensure};
 use image::{DynamicImage, RgbImage, RgbaImage};
 use png::{BitDepth, ColorType};
@@ -37,10 +38,12 @@ fn accumulate<const N: usize>(row: &[u8], edges: &[usize], sums: &mut [[u64; 4]]
 
 type RowConsumer<'a> = dyn FnMut(u32, &[u8], ColorType) -> Result<()> + 'a;
 
-enum Storage {
+pub(super) enum Storage<'a> {
     OneRow,
     KeepIfPossible,
     Full,
+    // A temporary-file failure must not prevent the overview from completing.
+    Bands(&'a mut Result<bands::Writer>),
 }
 
 pub(super) fn finish_default_image(reader: &mut png::Reader<BufReader<File>>) -> Result<()> {
@@ -59,7 +62,7 @@ pub(super) fn finish_default_image(reader: &mut png::Reader<BufReader<File>>) ->
 fn read_rows(
     path: &Path,
     size: (u32, u32),
-    storage: Storage,
+    mut storage: Storage<'_>,
     cancelled: &dyn Fn() -> bool,
     consume: &mut RowConsumer<'_>,
 ) -> Result<Option<DynamicImage>> {
@@ -106,6 +109,10 @@ fn read_rows(
     };
     let retain = match storage {
         Storage::OneRow => false,
+        Storage::Bands(_) => {
+            ensure!(can_retain, "PNG pixel format changed during loading");
+            false
+        }
         Storage::KeepIfPossible => can_retain && reserve_image().is_ok(),
         Storage::Full => {
             ensure!(can_retain, "PNG requires original samples");
@@ -124,6 +131,12 @@ fn read_rows(
         ensure!(reader.read_row(line)?.is_some(), "Truncated PNG");
         if row + 1 == h {
             finish_default_image(&mut reader)?;
+        }
+        if let Storage::Bands(cache) = &mut storage
+            && let Ok(writer) = cache
+            && let Err(error) = writer.write_row(line)
+        {
+            **cache = Err(error);
         }
         if depth == BitDepth::Sixteen {
             // Match image's rounded 16→8 conversion. Only the preview is
@@ -157,11 +170,27 @@ pub(super) fn full(
         .context("Missing PNG pixels")
 }
 
+pub(super) fn full_bands(
+    path: &Path,
+    size: (u32, u32),
+    cancelled: &dyn Fn() -> bool,
+) -> Result<bands::Bands> {
+    let mut writer = Ok(bands::Writer::new(size)?);
+    read_rows(
+        path,
+        size,
+        Storage::Bands(&mut writer),
+        cancelled,
+        &mut |_, _, _| Ok(()),
+    )?;
+    writer?.finish()
+}
+
 pub(super) fn decode(
     path: &Path,
     size: (u32, u32),
     target: (u32, u32),
-    retain: bool,
+    storage: Storage<'_>,
     cancelled: &dyn Fn() -> bool,
     emit: &mut dyn FnMut(u32, RgbaImage),
 ) -> Result<Option<DynamicImage>> {
@@ -171,11 +200,6 @@ pub(super) fn decode(
         (1..=w.min(8192)).contains(&tw) && (1..=h.min(8192)).contains(&th),
         "Invalid PNG preview dimensions"
     );
-    let storage = if retain {
-        Storage::KeepIfPossible
-    } else {
-        Storage::OneRow
-    };
     let edges: Vec<_> = (0..=tw).map(|x| edge(x, w, tw)).collect();
     let mut sums = vec![[0; 4]; tw as usize];
     let mut band = Vec::new();
@@ -264,7 +288,11 @@ mod tests {
                 file.path(),
                 (5, 3),
                 (2, 2),
-                retain,
+                if retain {
+                    Storage::KeepIfPossible
+                } else {
+                    Storage::OneRow
+                },
                 &|| false,
                 &mut |y, band| {
                     assert_eq!(y as usize * 8, pixels.len());
@@ -303,7 +331,7 @@ mod tests {
                 file.path(),
                 (2, 1),
                 (1, 1),
-                true,
+                Storage::KeepIfPossible,
                 &|| false,
                 &mut |_, band| pixel = Some(band[(0, 0)].0),
             )?
@@ -311,7 +339,47 @@ mod tests {
             assert_eq!(pixel, Some([0, 50, 100, 128]));
             assert_eq!(img.as_bytes(), original);
             assert_eq!(full(file.path(), (2, 1), &|| false)?.as_bytes(), original);
+            let mut writer = bands::Writer::new((2, 1));
+            let image = decode(
+                file.path(),
+                (2, 1),
+                (1, 1),
+                Storage::Bands(&mut writer),
+                &|| false,
+                &mut |_, band| assert_eq!(band[(0, 0)].0, [0, 50, 100, 128]),
+            )?;
+            assert!(image.is_none());
+            assert_eq!(
+                writer?
+                    .finish()?
+                    .read_rect(0, 0, 2, 1, &|| false)?
+                    .as_bytes(),
+                original
+            );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn failed_band_write_keeps_streaming_the_overview() -> Result<()> {
+        let file = fixture(2, 400, ColorType::Rgb, &[9; 2400], None);
+        // Simulate a failed append after the first row.
+        let mut cache = bands::Writer::new((2, 1));
+        let mut rows = 0;
+        let original = decode(
+            file.path(),
+            (2, 400),
+            (1, 200),
+            Storage::Bands(&mut cache),
+            &|| false,
+            &mut |y, band| {
+                assert_eq!(y, rows);
+                rows += band.height();
+                assert_eq!(band[(0, 0)].0, [9, 9, 9, 255]);
+            },
+        )?;
+        assert_eq!(rows, 200);
+        assert!(original.is_none() && cache.is_err());
         Ok(())
     }
 
@@ -338,7 +406,7 @@ mod tests {
                 file.path(),
                 (2, 1),
                 (1, 1),
-                false,
+                Storage::OneRow,
                 &|| false,
                 &mut |_, band| pixel = Some(band[(0, 0)].0),
             )?;
@@ -395,7 +463,7 @@ mod tests {
             file.path(),
             (1, 400),
             (1, 200),
-            false,
+            Storage::OneRow,
             &|| stop.get(),
             &mut |y, band| {
                 assert_eq!(y, 0);
@@ -422,7 +490,7 @@ mod tests {
                 file.path(),
                 size,
                 (1, 200),
-                false,
+                Storage::OneRow,
                 &|| false,
                 &mut |y, band| {
                     assert_eq!(y, rows);

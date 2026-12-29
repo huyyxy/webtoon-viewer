@@ -144,7 +144,7 @@ pub enum Event {
     Band(comic::Band, Result<RgbaImage>),
     Raster(raster::Raster),
     RasterRows(raster::Strip, raster::Budget),
-    RasterTiles(raster::TileBatch),
+    RasterTiles(Result<raster::TileBatch>),
     Slide(wsi::Info),
     Exam(Arc<dicom::Catalog>),
     Preview(Result<RgbaImage>),
@@ -556,7 +556,7 @@ pub fn inspect(path: &Path) -> Result<()> {
                 println!("{name}: {}", summary(&slide.associated(name)?));
             }
         }
-        Document::Raster(source) => println!("{}", source.full(&|| false)?.inspect()),
+        Document::Raster(source) => println!("{}", source.full(&|| false)?.inspect()?),
         Document::Exam(exam) => {
             let mut decoder = dicom::Decoder::default();
             let mut failure = None;

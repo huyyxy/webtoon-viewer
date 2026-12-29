@@ -1,6 +1,6 @@
 //! The source worker owns all decoders. Preview rows are in display orientation,
 //! while the camera and inspection always use full-resolution coordinates.
-use super::{Metadata, Pixels, Raster, png_rows, read_samples, webp};
+use super::{Metadata, Pixels, Raster, bands, png_rows, read_samples, webp};
 use crate::{
     i18n::Text,
     picture::{self, Format, gif},
@@ -280,6 +280,9 @@ impl Source {
     fn can_detail(&self) -> bool {
         self.count() <= FULL && self.decoder.total_bytes() <= 256 << 20
     }
+    fn needs_bands(&self) -> bool {
+        self.rgb8 && !self.can_detail()
+    }
     fn result(self, pixels: Option<Pixels>) -> Raster {
         let detail = pixels.is_none() && self.can_detail();
         Raster {
@@ -287,10 +290,17 @@ impl Source {
             format: self.key.format,
             metadata: self.metadata,
             original: pixels.map(Arc::new),
+            bands: None,
             detail: detail.then_some(self.key),
         }
     }
     pub fn full(mut self, cancelled: &dyn Fn() -> bool) -> Result<Raster> {
+        if self.needs_bands() {
+            let bands = png_rows::full_bands(&self.key.path, self.key.size, cancelled)?;
+            let mut image = self.result(None);
+            image.bands = Some(Arc::new(bands));
+            return Ok(image);
+        }
         ensure!(self.can_detail(), BUDGET);
         let size = self.decoder.dimensions();
         let large = self.count() > SMALL;
@@ -327,6 +337,7 @@ impl Source {
             format: self.key.format,
             metadata: self.metadata,
             original: Some(Arc::new(Pixels { display, samples })),
+            bands: None,
             detail: None,
         })
     }
@@ -343,10 +354,14 @@ impl Source {
         }
         let key = self.key.clone();
         let target = budget.target(key.size);
-        if let Some(i) = cache
-            .0
-            .iter()
-            .position(|(k, r)| k == &key && r.first().is_some_and(|s| s.target == target))
+        // The temporary original belongs to one open document. Rebuild it
+        // alongside the overview on reopen, even if we saw this path before.
+        let use_bands = self.needs_bands();
+        if !use_bands
+            && let Some(i) = cache
+                .0
+                .iter()
+                .position(|(k, r)| k == &key && r.first().is_some_and(|s| s.target == target))
         {
             let entry = cache.0.remove(i).unwrap();
             for s in &entry.1 {
@@ -373,19 +388,35 @@ impl Source {
             send(strip.clone());
             strips.push(strip);
         };
-        let cacheable = key.format != Format::Png || self.rgb8;
+        let cacheable = key.format != Format::Png || (self.rgb8 && !use_bands);
         let image = match key.format {
             Format::Png if self.rows => {
-                let keep = self.rgb8
-                    && !budget.low
-                    && self.can_detail()
-                    && self.decoder.total_bytes() <= 160 << 20;
+                use png_rows::Storage;
+                let mut writer = use_bands.then(|| bands::Writer::new(key.size));
+                let storage = if let Some(writer) = &mut writer {
+                    Storage::Bands(writer)
+                } else if self.rgb8 && !budget.low && self.decoder.total_bytes() <= 160 << 20 {
+                    Storage::KeepIfPossible
+                } else {
+                    Storage::OneRow
+                };
                 let display =
-                    png_rows::decode(&key.path, key.size, target, keep, cancelled, &mut emit)?;
-                self.result(display.map(|display| Pixels {
+                    png_rows::decode(&key.path, key.size, target, storage, cancelled, &mut emit)?;
+                let mut image = self.result(display.map(|display| Pixels {
                     display,
                     samples: None,
-                }))
+                }));
+                if let Some(writer) = writer {
+                    match writer.and_then(bands::Writer::finish) {
+                        Ok(bands) => image.bands = Some(Arc::new(bands)),
+                        Err(error) => {
+                            image
+                                .metadata
+                                .add("高清缓存失败", "Detail cache failed", error)
+                        }
+                    }
+                }
+                image
             }
             Format::WebP if self.rows => {
                 webp::decode(&key.path, key.size, target, cancelled, &mut emit)?;
@@ -516,10 +547,15 @@ pub fn inspect_preview(path: &Path, low: bool) -> Result<()> {
     }
     let (tw, th) = target.unwrap_or(image.size);
     println!(
-        "preview: {tw} × {th} · first rows {} ms · complete {} ms · source {w} × {h} · original {}",
+        "preview: {tw} × {th} · first rows {} ms · complete {} ms · source {w} × {h} · original {}{}",
         first.unwrap_or(complete).as_millis(),
         complete.as_millis(),
-        image.original.is_some()
+        image.original.is_some() || image.bands.is_some(),
+        if image.bands.is_some() {
+            " (temporary bands)"
+        } else {
+            ""
+        }
     );
     Ok(())
 }
@@ -551,7 +587,7 @@ mod tests {
         let mut player = source.gif_player()?.unwrap();
         let (first, _) = player.next_frame()?.unwrap();
         let mut view = View::new(source.gif_first(first.clone()));
-        assert!(view.data.inspect().contains("Gif · 600 × 2"));
+        assert!(view.data.inspect()?.contains("Gif · 600 × 2"));
         assert_eq!(view.pixel(300, 1), egui::Color32::RED);
         let old = Arc::downgrade(view.data.original.as_ref().unwrap());
         let ctx = egui::Context::default();
@@ -582,7 +618,7 @@ mod tests {
         assert_eq!(view.tiles.len(), 1);
         assert_eq!(view.tiles[&(0, 0)].id(), id);
         assert_eq!(view.pixel(300, 1), egui::Color32::BLACK);
-        assert!(view.data.inspect().contains("File name: test.GIF"));
+        assert!(view.data.inspect()?.contains("File name: test.GIF"));
 
         // A large logical screen can contain a tiny frame. Decide on the still
         // path from its header, without allocating the animation canvas.
@@ -607,14 +643,19 @@ mod tests {
             writer.finish()?;
 
             let raster = probe(&path)?.unwrap().full(&|| false)?;
-            assert!(raster.inspect().contains("APNG: Default image"));
+            assert!(raster.inspect()?.contains("APNG: Default image"));
             let pixels = raster.original.unwrap();
             assert_eq!(pixels.samples.as_deref().unwrap(), [7, 29]);
             assert_eq!(pixels.display.get_pixel(1, 0).0, [29, 29, 29, 255]);
             let mut preview = None;
-            png_rows::decode(&path, (2, 1), (1, 1), false, &|| false, &mut |_, band| {
-                preview = Some(band[(0, 0)].0)
-            })?;
+            png_rows::decode(
+                &path,
+                (2, 1),
+                (1, 1),
+                png_rows::Storage::OneRow,
+                &|| false,
+                &mut |_, band| preview = Some(band[(0, 0)].0),
+            )?;
             assert_eq!(preview, Some([18, 18, 18, 255]));
         }
         Ok(())
@@ -644,7 +685,7 @@ mod tests {
         data[4..8].copy_from_slice(&len.to_le_bytes());
         std::fs::write(&path, &data)?;
         let raster = probe(&path)?.unwrap().full(&|| false)?;
-        assert!(raster.inspect().contains("Animated WebP: First frame"));
+        assert!(raster.inspect()?.contains("Animated WebP: First frame"));
         assert_eq!(
             raster.original.unwrap().display.get_pixel(0, 0).0,
             [7, 10, 20, 255]
@@ -753,7 +794,7 @@ mod tests {
             let Some(Plan::RasterTiles(request)) = draw(&mut view, &camera) else {
                 panic!("expected bounded detail batch")
             };
-            view.tiles(&ctx, request.prepare(|| false));
+            view.tiles(&ctx, request.prepare(|| false)?);
         }
         assert!(draw(&mut view, &camera).is_none());
         std::fs::write(&file, b"replaced")?;

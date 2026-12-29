@@ -25,7 +25,7 @@ The desktop **Open Folder** action, folder drops and startup directory arguments
 | 7Z/CB7, RAR/CBR and TAR/CBT | The total declared uncompressed size is limited to 8 GiB, including non-image entries. Encoded images are cached in a temporary file until the chapter is closed or replaced. |
 | Comic decode budget | Up to 67,108,864 pixels and 256 MiB of decoded samples per source page. The reader keeps one decoded static source page alongside active GIF players and paints bands around the viewport. A failed page displays its filename and error in place. |
 | Display resolution | The layout uses the oriented source dimensions. Bands from images wider than 2,048 pixels are downsampled for display, including at the Actual Size layout width. |
-| Single-image budget | Individual rasters support up to 67,108,864 pixels and 256 MiB of decoded samples at full resolution. Files other than PNG/APNG are capped at 256 MiB. Standalone TIFF uses the separate slide reader. |
+| Single-image budget | In-memory decoding supports up to 67,108,864 pixels and 256 MiB of decoded samples. Larger non-interlaced RGB(A)8 PNGs use temporary storage as described below. Files other than PNG/APNG are capped at 256 MiB. Standalone TIFF uses the separate slide reader. |
 | DICOM budget | A single DICOM frame is limited to 16,777,216 pixels. The DICOM object size limit is 384 MiB. |
 | Bookmarks | Stored under `~/Library/Application Support/webtoon-viewer/session.toml` on macOS or `%LOCALAPPDATA%\webtoon-viewer\session.toml` on Windows. The key is the opened root path. For an archived chapter, the bookmark includes the full page path inside the archive and the relative position within that page. Moving or renaming the book changes that key. |
 
@@ -41,7 +41,11 @@ Animation is limited to 16,777,216 pixels per logical screen. Larger GIFs use st
 
 The original single-image path handles up to 16,777,216 pixels. Larger images use a background worker and a preview in original image coordinates. JPEG previews use reduced decoding where available and honor EXIF orientation. Non-interlaced PNGs stream in rows, including 16-bit, grayscale and indexed data. Static WebP uses the bundled libwebp decoder with incremental input and scaling. Animated WebP, interlaced PNGs, some JPEGs and the other raster formats need a full decode before the first preview.
 
-At most one original is decoded at a time. The viewer can retain RGB(A)8 PNG pixels during the initial pass on a higher-memory device. Otherwise, zooming, requesting a mask or hovering to inspect a pixel can require a second decode. The viewer uploads only visible detail tiles and uses the preview until those tiles arrive. Exact pixel values and mask IDs always come from the original. The 256 MiB sample budget excludes codec workspace, original mask IDs, display textures and other application memory.
+At most one original is decoded at a time. Within the in-memory budget, the viewer can retain RGB(A)8 PNG pixels during the initial pass on a higher-memory device. Otherwise, zooming, requesting a mask or hovering to inspect a pixel can require a second decode. The viewer uses the preview until detail tiles arrive. Exact pixel values and mask IDs always come from the original. The 256 MiB sample budget excludes codec workspace, original mask IDs, display textures and other application memory.
+
+For larger standalone non-interlaced 8-bit RGB or RGBA PNGs, the same pass that creates the overview writes expanded rows to a private temporary file. The limits are 268,435,456 pixels and 1,048,576 pixels per side. Allow 3 bytes per pixel for RGB or 4 for RGBA and RGB with a transparency key (up to 1 GiB). A 1200 × 91980 RGBA image uses about 421 MiB of temporary storage. Switching images or closing the document releases this file after outstanding reads stop. If storage fails, the overview remains available and the information panel shows the error.
+
+The worker reads visible 512-pixel tiles first, then adjacent rows within the same texture budget. At reduced scales, a tile can sample up to 2048 × 2048 source pixels. Hover inspection reads the exact source pixel. Mask controls require an in-memory original. Temporary storage applies only to standalone images. Pages inside comic folders and archives keep the comic decode budget.
 
 | Resource | Up to 8 GiB of RAM or 4 logical CPUs | Other devices |
 | --- | ---: | ---: |
@@ -53,6 +57,8 @@ At most one original is decoded at a time. The viewer can retain RGB(A)8 PNG pix
 Beyond the full-resolution budget, the viewer can still preview non-interlaced PNGs, supported sequential JPEGs and lossy WebP without alpha, up to 268,435,456 source pixels and 1,048,576 pixels per side, subject to codec limits. The status bar shows **Preview** when original pixels are unavailable. The preview cache uses the source path, dimensions, format, length, modification time and requested preview size. It disappears on exit.
 
 Run `webtoon-viewer --inspect-preview FILE` or `webtoon-viewer --inspect-preview-low FILE` to time the standard or reduced preview in a fresh process. Timings include header parsing and preparing the first and last preview rows for upload. They exclude GPU presentation. `--inspect FILE` exercises full-resolution decoding and center-pixel inspection.
+
+To exercise the renderer with a local oversized PNG, set `WEBTOON_TEST_PNG` to its path and run `cargo test --locked --release long_png_renders_source_tiles -- --ignored --nocapture`. The test checks the textures selected by the canvas and compares sampled colors against an independent sequential read at four zoom levels.
 
 ## Inherited imaging coverage
 
