@@ -1,23 +1,29 @@
 name: Build and smoke-test packages
+run-name: Complete Webtoon Viewer v0.9.1 with an Intel build on Apple Silicon
 on:
   push:
-    tags: ['v*']
+    tags: ['v0.9.1*']
 
 permissions:
   contents: read
 
+# This build tag changes CI only. Both jobs check out the original v0.9.1 sources.
+env:
+  RELEASE_SHA: 23763dfe8de93e28e477a131af2e86e15d2d1ec7
+  RELEASE_TAG: v0.9.1
+
 jobs:
   packages:
-    if: github.event.created
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, macos-15-intel, windows-2022]
-    runs-on: ${{ matrix.os }}
+    name: Intel macOS (Rosetta)
+    if: github.event.created && startsWith(github.ref_name, 'v0.9.1+build.')
+    runs-on: macos-26
     env:
       PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -25,18 +31,19 @@ jobs:
         shell: bash
         run: |
           version=$(python -c "import tomllib; print(tomllib.load(open('Cargo.toml', 'rb'))['package']['version'])")
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$GITHUB_REF_NAME" == "v$version" ]]
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RELEASE_TAG" == "v$version" ]]
       - name: Prepare toolchain and tests
         shell: bash
         run: |
           rustup update stable
           rustup default stable
           cargo fmt --check
-          cargo test --locked
+          arch -x86_64 /usr/bin/true
+          rustup target add x86_64-apple-darwin
+          cargo test --locked --target x86_64-apple-darwin
           python -m pip install "pydicom>=3,<4" numpy pillow tifffile pylibjpeg pylibjpeg-openjpeg
           python scripts/make-smoke-fixtures.py smoke-fixtures --lossy-jpeg2000
       - name: Import macOS release signing identity
-        if: runner.os == 'macOS'
         shell: bash
         env:
           CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
@@ -60,17 +67,17 @@ jobs:
           [[ "$identity" =~ ^[0-9A-Fa-f]{40}$ ]] || { echo "Expected one valid Developer ID Application identity for APPLE_TEAM_ID"; exit 1; }
           echo "BITPATH_CODESIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
       - name: Package and smoke-test macOS
-        if: runner.os == 'macOS'
         shell: bash
         run: |
-          scripts/package-macos.sh
+          # The tagged packaging script selects both Cargo and otool targets via uname -m.
+          arch -x86_64 /bin/bash scripts/package-macos.sh
           dmg=$(find dist -name '*.dmg' -print -quit)
           mountPoint=$(mktemp -d)
           hdiutil attach -readonly -nobrowse -mountpoint "$mountPoint" "$dmg"
           trap 'hdiutil detach "$mountPoint"; rmdir "$mountPoint"' EXIT
+          [[ "$(lipo -archs "$mountPoint/Webtoon Viewer.app/Contents/MacOS/webtoon-viewer")" == x86_64 ]]
           python scripts/smoke.py "$mountPoint/Webtoon Viewer.app/Contents/MacOS/webtoon-viewer" smoke-fixtures
       - name: Notarize and verify macOS disk image
-        if: runner.os == 'macOS'
         shell: bash
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -87,30 +94,15 @@ jobs:
           xcrun stapler validate "$dmg"
           spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
       - name: Remove signing keychain
-        if: always() && runner.os == 'macOS'
+        if: always()
         shell: bash
         run: |
           keychain="$RUNNER_TEMP/webtoon-signing.keychain-db"
           if [[ -f "$keychain" ]]; then security delete-keychain "$keychain"; fi
-      - name: Package and smoke-test Windows
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          choco install nsis --yes --no-progress
-          $nsis = Join-Path ${env:ProgramFiles(x86)} "NSIS\makensis.exe"
-          ./scripts/package-windows.ps1 -MakeNsis $nsis
-          $installer = Get-ChildItem "dist/*-Setup.exe" | Select-Object -First 1
-          $installDir = Join-Path $env:RUNNER_TEMP "Webtoon Viewer"
-          $result = Start-Process -FilePath $installer.FullName -ArgumentList "/S /D=$installDir" -Wait -PassThru
-          if ($result.ExitCode -ne 0) { throw "Installation failed ($($result.ExitCode))" }
-          python scripts/smoke.py (Join-Path $installDir "webtoon-viewer.exe") smoke-fixtures
-          if ($LASTEXITCODE -ne 0) { throw "Installed viewer smoke test failed ($LASTEXITCODE)" }
       - uses: actions/upload-artifact@v4
         with:
-          name: Webtoon-Viewer-${{ matrix.os }}
-          path: |
-            dist/*.dmg
-            dist/*-Setup.exe
+          name: Webtoon-Viewer-macos-intel
+          path: dist/Webtoon-Viewer-0.9.1-x86_64-apple-darwin.dmg
           if-no-files-found: error
 
   site:
@@ -121,14 +113,30 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
+          name: Webtoon-Viewer-macos-intel
           github-token: ${{ github.token }}
-          pattern: Webtoon-Viewer-*
+          path: installers
+      - name: Restore the tested Apple Silicon and Windows installers from v0.9.1
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52511822001
+          artifact-ids: '18143143028,18142085438'
           merge-multiple: true
           path: installers
-      - name: Bundle tested installers with the download site
-        run: python3 web/build.py --tag "$GITHUB_REF_NAME" --packages installers
+      - name: Verify the original installers and build the download site
+        run: |
+          sha256sum --check <<'CHECKSUMS'
+          8859245f2be232a8324b908a1b0292933d6c3dc3c5cfc70d336b1b265b912ac7  installers/Webtoon-Viewer-0.9.1-aarch64-apple-darwin.dmg
+          ec703b51a7c95def63d725dc72e218c845c3a26d96dcc01b7278cdcf6c6da26e  installers/Webtoon-Viewer-0.9.1-x86_64-pc-windows-msvc-Setup.exe
+          CHECKSUMS
+          sha256sum installers/*x86_64-apple-darwin.dmg
+          python3 web/build.py --tag "$RELEASE_TAG" --packages installers
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist/site
