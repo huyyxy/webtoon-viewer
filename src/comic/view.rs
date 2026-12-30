@@ -9,6 +9,10 @@ use crate::{
 use eframe::egui::{self, Align2, Color32, FontId, Rect, TextureHandle, vec2};
 use std::collections::{HashMap, HashSet};
 
+mod navigation;
+#[cfg(test)]
+mod sidebar_tests;
+
 const PREFETCH_BYTES: usize = 64 * 1024 * 1024;
 const BANDS_PER_REQUEST: usize = 4;
 
@@ -56,6 +60,7 @@ pub struct Reader {
     aspect: f64,
     textures: HashMap<Band, TextureHandle>,
     pending: Vec<Band>,
+    navigator: navigation::ChapterNavigator,
     playback: animation::Playback,
     anchor: (usize, f32),
     width: f32,
@@ -95,6 +100,7 @@ impl Reader {
             aspect: 0.,
             textures: HashMap::new(),
             pending: Vec::new(),
+            navigator: Default::default(),
             playback: Default::default(),
             anchor: (0, 0.),
             width: 0.,
@@ -137,6 +143,7 @@ impl Reader {
         self.reset_navigation();
         self.textures.clear();
         self.pending.clear();
+        self.navigator = Default::default();
         self.playback = Default::default();
         self.width = 0.;
         self.anchor = (0, 0.);
@@ -249,7 +256,14 @@ impl Reader {
                 self.textures
                     .insert(band, render::texture(ctx, "comic page band", &img));
             }
+            Err(_) if self.navigator.pending => {
+                // A background preview failure must not disable the page in the reader.
+                self.navigator.failed.insert(band);
+            }
             Err(err) => self.pages[band.page].error = Some(crate::i18n::Text::image_error(err)),
+        }
+        if self.pending.is_empty() {
+            self.navigator.pending = false;
         }
     }
     pub fn receive_gif(&mut self, ctx: &egui::Context, update: super::GifUpdate) {
@@ -387,7 +401,7 @@ impl Reader {
         let page = self.pages.get(self.anchor.0)?;
         Some(self.page_width(self.anchor.0) * pixels_per_point / page.size[0] as f32)
     }
-    pub fn details(&self, ui: &mut egui::Ui, lang: Language, p: Palette) {
+    pub fn details(&mut self, ui: &mut egui::Ui, lang: Language, p: Palette) {
         if let Some(page) = self.pages.get(self.anchor.0) {
             theme::section_title(ui, p, lang.ui_text("当前图片", "Current page"));
             ui.label(
@@ -408,6 +422,7 @@ impl Reader {
                 lang.ui_text("图像尺寸", "Dimensions"),
                 format!("{} × {} px", page.size[0], page.size[1]),
             );
+            self.show_navigation(ui, lang, p);
         }
     }
     fn page_at(&self, y: f64) -> usize {
@@ -415,6 +430,40 @@ impl Reader {
             .partition_point(|s| *s <= y)
             .saturating_sub(1)
             .min(self.pages.len() - 1)
+    }
+
+    // Both canvases project these same band edges. Coordinates are in reading
+    // widths, with native-width pages centered in the chapter.
+    fn page_bands(
+        &self,
+        i: usize,
+        low: f64,
+        high: f64,
+    ) -> impl Iterator<Item = (Band, [f64; 4], usize)> {
+        let [pw, ph] = self.pages[i].size;
+        let step = band_height(pw);
+        let width = f64::from(self.page_width(i)) / f64::from(self.width);
+        let left = (1. - width) * 0.5;
+        let scale = width / f64::from(pw);
+        let top = self.starts[i];
+        let end = self.starts[i + 1];
+        let band_at = |y: f64| (((y - top) / scale) as u32 / step).min((ph - 1) / step);
+        (band_at(low)..=band_at(high)).map(move |index| {
+            let y = index * step;
+            let y2 = y.saturating_add(step).min(ph);
+            let start = top + f64::from(y) * scale;
+            let stop = if y2 == ph {
+                end
+            } else {
+                top + f64::from(y2) * scale
+            };
+            let bytes = pw.min(2048) as usize * (y2 - y) as usize * 4;
+            (
+                Band { page: i, index },
+                [left, start, left + width, stop],
+                bytes,
+            )
+        })
     }
     pub fn route_wheel(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
         let Some((rect, layer)) = self.canvas else {
@@ -473,6 +522,7 @@ impl Reader {
             .replace((rect, ui.layer_id()))
             .map_or(rect, |c| c.0);
         let jump = self.jump.take();
+        let target = self.navigator.target.take().filter(|_| jump.is_none());
         if let Some(i) = jump {
             // A page jump needs a scrollable strip when the whole chapter fits.
             if matches!(
@@ -495,8 +545,10 @@ impl Reader {
         let mut center_x = self.width == 0.;
         let mut seek = None;
         let mut page_step = 0.;
-        let mut reposition =
-            jump.is_some() || !self.actions.is_empty() || previous.size() != rect.size();
+        let mut reposition = jump.is_some()
+            || target.is_some()
+            || !self.actions.is_empty()
+            || previous.size() != rect.size();
         let native = self.sizing.native;
         let old_margin = (previous.size()
             - vec2(
@@ -607,7 +659,8 @@ impl Reader {
         } else {
             height
         };
-        if !overview && !self.image_labels.is_empty() && i > 0 && seek.is_none() {
+        if !overview && !self.image_labels.is_empty() && i > 0 && seek.is_none() && target.is_none()
+        {
             extent = extent.max((self.starts[i] * w) as f32 + rect.height());
         }
         let size = vec2(width, extent);
@@ -654,6 +707,10 @@ impl Reader {
                 offset.x = 0.;
             } else if center_x {
                 offset.x = max_offset.x * 0.5;
+            }
+            if let Some([x, y]) = target {
+                // The navigator uses units of reading width, just like starts.
+                offset = vec2((x * w) as f32, (y * w) as f32) + margin - rect.size() * 0.5;
             }
             if let Some(edge) = seek {
                 offset[axis] = max_offset[axis] * edge;
@@ -712,15 +769,15 @@ impl Reader {
             let origin = ui.min_rect().min + margin;
             let viewport = viewport.translate(-margin);
             ui.set_min_size(vec2(width, extent));
-            let low = (viewport.top() - viewport.height()).max(0.);
-            let high = (viewport.bottom() + 2. * viewport.height()).min(total);
+            let low = f64::from((viewport.top() - viewport.height()).max(0.)) / w;
+            let high = f64::from((viewport.bottom() + 2. * viewport.height()).min(total)) / w;
             let mut candidates = Vec::new();
             let mut pending_visible = false;
-            for i in self.page_at(f64::from(low) / w)..=self.page_at(f64::from(high) / w) {
+            for i in self.page_at(low)..=self.page_at(high) {
                 let page = &self.pages[i];
-                let top = (self.starts[i] * w) as f32;
-                let end = (self.starts[i + 1] * w) as f32;
                 if let Some(err) = &page.error {
+                    let top = (self.starts[i] * w) as f32;
+                    let end = (self.starts[i + 1] * w) as f32;
                     let y = top.max(viewport.top());
                     if y < end.min(viewport.bottom()) {
                         ui.painter().text(
@@ -737,29 +794,14 @@ impl Reader {
                     }
                     continue;
                 }
-                let [pw, ph] = page.size;
-                let step = band_height(pw);
-                let page_width = self.page_width(i);
-                let scale = f64::from(page_width) / f64::from(pw);
-                let band_at = |y: f32| {
-                    ((f64::from(y - top).max(0.) / scale) as u32 / step).min((ph - 1) / step)
-                };
-                for index in band_at(low)..=band_at(high) {
-                    let band = Band { page: i, index };
-                    let y = index * step;
-                    let y2 = y.saturating_add(step).min(ph);
-                    let start = top + (f64::from(y) * scale) as f32;
-                    let stop = if y2 == ph {
-                        end
-                    } else {
-                        top + (f64::from(y2) * scale) as f32
-                    };
+                for (band, [left, start, right, stop], bytes) in self.page_bands(i, low, high) {
+                    let start = (start * w) as f32;
+                    let stop = (stop * w) as f32;
                     let visible = start < viewport.bottom() && stop > viewport.top();
                     if visible && let Some(texture) = self.textures.get(&band) {
-                        let left = (width - page_width) * 0.5;
                         let rect = Rect::from_min_max(
-                            origin + vec2(left, start),
-                            origin + vec2(left + page_width, stop),
+                            origin + vec2((left * w) as f32, start),
+                            origin + vec2((right * w) as f32, stop),
                         );
                         render::paint_texture(ui.painter(), texture, rect);
                     }
@@ -770,7 +812,6 @@ impl Reader {
                     } else {
                         (start - viewport.bottom()).max(2. * (viewport.top() - stop))
                     };
-                    let bytes = pw.min(2048) as usize * (y2 - y) as usize * 4;
                     candidates.push((!visible, distance, band, bytes));
                 }
             }
@@ -800,30 +841,53 @@ impl Reader {
                 }
                 keep.insert(band);
                 let page = &self.pages[band.page];
-                let needs_texture = self.textures.get(&band).is_none_or(|texture| {
-                    !page.gif && texture.size()[0] < page.size[0].min(limit) as usize
-                });
+                // This includes GIFs shown as stills when the player budget is full.
+                let needs_texture = self
+                    .textures
+                    .get(&band)
+                    .is_none_or(|texture| texture.size()[0] < page.size[0].min(limit) as usize);
                 if needs_texture && next.len() < BANDS_PER_REQUEST {
                     missing_visible |= !offscreen;
                     next.push(band);
                 }
             }
+            let (preview, preview_limit) = self.preview_bands(&mut keep);
             self.textures.retain(|k, _| keep.contains(k));
             if self.playback.pending {
                 return;
             }
-            if self.pending.is_empty()
+            // Preview work shares the reader's cancellable worker. Never leave
+            // a frame, a visible band or ordinary prefetch behind it.
+            if (self.pending.is_empty() || self.navigator.pending)
                 && (!missing_visible || self.playback.needs_release(&gifs))
                 && let Some(request) = self.playback.plan(ui.ctx(), &self.pages, gifs, |b| {
-                    self.textures.contains_key(b)
+                    self.textures.get(b).is_some_and(|t| {
+                        t.size()[0] >= self.pages[b.page].size[0].min(2048) as usize
+                    })
                 })
             {
+                self.pending.clear();
+                self.navigator.pending = false;
                 *ticket = worker.plan(Plan::ComicGif(request));
-            } else if !next.is_empty()
-                && self
-                    .pending
-                    .first()
-                    .is_none_or(|key| !keep.contains(key) || (missing_visible && !pending_visible))
+                return;
+            }
+            let (next, limit, preview_only) = if !next.is_empty() {
+                (next, limit, false)
+            } else {
+                (preview, preview_limit, true)
+            };
+            if next.is_empty() && self.navigator.pending {
+                // The preview was hidden or scrolled out while decoding.
+                *ticket = worker.plan(Plan::Idle);
+                self.pending.clear();
+                self.navigator.pending = false;
+            }
+            if !next.is_empty()
+                && self.pending.first().is_none_or(|key| {
+                    !keep.contains(key)
+                        || (missing_visible && !pending_visible)
+                        || (self.navigator.pending && !preview_only)
+                })
             {
                 *ticket = worker.plan(Plan::Bands(
                     next.iter()
@@ -835,8 +899,10 @@ impl Reader {
                     limit,
                 ));
                 self.pending = next;
+                self.navigator.pending = preview_only;
             }
         });
+        self.update_navigation(ui.ctx(), out.state.offset, margin, rect.size());
         self.offset_x = out.state.offset.x;
         let at = f64::from(out.state.offset.y.clamp(0., bottom)) / w;
         // egui stores offsets as f32, so an exact boundary can round down.

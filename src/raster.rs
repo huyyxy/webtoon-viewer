@@ -278,71 +278,100 @@ impl View {
         {
             self.mask_controls(ui, l, palette);
         }
-        let size = self.size();
-        if self.navigator.image_is_clipped(size) {
+        if self.navigator.image_is_clipped(self.size()) {
             crate::theme::section_divider(ui, palette);
-            if self.preview.is_none()
-                && self.data.original.is_some()
-                && (self.large.is_none() || self.mode != Mode::Original)
-            {
-                self.preview = Some(ui.ctx().load_texture(
-                    "raster overview",
-                    self.overview_pixels(),
-                    self.texture_options(),
-                ));
-            }
-            let preview = self
-                .preview
-                .clone()
-                .or_else(|| self.large.as_ref().map(|c| c.texture.clone()));
-            let style = self.style();
-            let options = self.texture_options();
-            self.navigator.show_with_detail(
-                ui,
-                camera,
-                size,
-                preview.as_ref(),
-                l,
-                palette,
-                |p, rect, bounds| {
-                    if let Some(large) = &mut self.large {
-                        large.navigator(p, rect, bounds, self.data.size);
-                    } else if let Some(original) = &self.data.original
-                        && p.is_visible()
-                        && p.clip_rect().intersects(rect)
-                    {
-                        // Small rasters already live in memory. Keep one cropped
-                        // thumbnail and discard it on pan, palette or GIF change.
-                        let (w, h) = self.data.size;
-                        let [l, t, r, b] = bounds;
-                        let region = [
-                            l as u32,
-                            t as u32,
-                            (r.ceil() as u32).min(w),
-                            (b.ceil() as u32).min(h),
-                        ];
-                        if region[0] >= region[2] || region[1] >= region[3] {
-                            return;
-                        }
-                        if self
-                            .local_preview
-                            .as_ref()
-                            .is_none_or(|(key, _)| *key != region)
-                        {
-                            let image = original.thumbnail(region, style);
-                            self.local_preview = Some((
-                                region,
-                                p.ctx().load_texture("nearby raster", image, options),
-                            ));
-                        }
-                        p.rect_filled(rect, 0., Color32::WHITE);
-                        paint_texture(p, &self.local_preview.as_ref().unwrap().1, rect);
-                    }
-                },
-            );
+            self.show_navigation(ui, camera, l, palette);
         }
         if self.mode == Mode::Class {
             self.legend(ui, l);
+        }
+    }
+
+    fn show_navigation(
+        &mut self,
+        ui: &mut egui::Ui,
+        camera: &mut Camera,
+        l: Language,
+        palette: crate::theme::Palette,
+    ) {
+        let size = self.size();
+        if self.preview.is_none()
+            && self.data.original.is_some()
+            && (self.large.is_none() || self.mode != Mode::Original)
+        {
+            self.preview = Some(ui.ctx().load_texture(
+                "raster overview",
+                self.overview_pixels(),
+                self.texture_options(),
+            ));
+        }
+        let Some(preview) = self
+            .preview
+            .as_ref()
+            .or_else(|| self.large.as_ref().map(|c| &c.texture))
+            .map(egui::TextureHandle::id)
+        else {
+            crate::theme::section_title(ui, palette, l.ui_text("全景导航", "Image navigator"));
+            ui.label(l.ui_text("全景预览尚未就绪", "Overview unavailable"));
+            return;
+        };
+        let style = self.style();
+        let options = self.texture_options();
+        let target = self
+            .navigator
+            .show(ui, size, l, palette, |p, rect, bounds| {
+                let uv = |i| {
+                    egui::pos2(
+                        (bounds[i] / size[0]) as f32,
+                        (bounds[i + 1] / size[1]) as f32,
+                    )
+                };
+                p.rect_filled(rect, 0., Color32::WHITE);
+                p.image(
+                    preview,
+                    rect,
+                    Rect::from_min_max(uv(0), uv(2)),
+                    Color32::WHITE,
+                );
+                if !crate::navigator::is_long(size) {
+                    return;
+                }
+                if let Some(large) = &mut self.large {
+                    large.navigator(p, rect, bounds, self.data.size);
+                } else if let Some(original) = &self.data.original
+                    && p.is_visible()
+                    && p.clip_rect().intersects(rect)
+                {
+                    // Small rasters already live in memory. Keep one cropped
+                    // thumbnail and discard it on pan, palette or GIF change.
+                    let (w, h) = self.data.size;
+                    let [l, t, r, b] = bounds;
+                    let region = [
+                        l as u32,
+                        t as u32,
+                        (r.ceil() as u32).min(w),
+                        (b.ceil() as u32).min(h),
+                    ];
+                    if region[0] >= region[2] || region[1] >= region[3] {
+                        return;
+                    }
+                    if self
+                        .local_preview
+                        .as_ref()
+                        .is_none_or(|(key, _)| *key != region)
+                    {
+                        let image = original.thumbnail(region, style);
+                        self.local_preview = Some((
+                            region,
+                            p.ctx().load_texture("nearby raster", image, options),
+                        ));
+                    }
+                    p.rect_filled(rect, 0., Color32::WHITE);
+                    paint_texture(p, &self.local_preview.as_ref().unwrap().1, rect);
+                }
+            });
+        if let Some(center) = target {
+            camera.center_on(center, size);
         }
     }
 

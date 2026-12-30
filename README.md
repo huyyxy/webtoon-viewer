@@ -94,6 +94,10 @@ Use the **display mode** menu in the bottom bar to choose Auto (0), Fit to Windo
 
 Folders and archives such as CBZ use the entire chapter as a continuous strip. Auto applies the single-image rules to the combined aspect ratio after aligning all pages to a common width. Fit to Window shows the full chapter. Fit to Width and Fit to Height match the corresponding dimension of the whole strip to the reading area. Actual Size preserves each page’s native pixel dimensions and centers narrower pages. Selecting a page from a chapter overview switches to Fit to Width and jumps to that page. In a multi-chapter book, swipe left for the next chapter or right for the previous one, or use the mouse forward and back buttons. If the page is wider than the viewport, horizontal swipes only pan.
 
+When only part of a single image or chapter is visible, press **I** to open the info sidebar. In comic folders and archives, the navigator spans the current chapter. Click the preview or drag the yellow frame to move across page boundaries. Use the bottom bar to jump by filename or chapter.
+
+If the longer side of the image or chapter is at least three times the shorter side, the **Long image navigator** shows a close-up of nearby screens. Click or drag the progress bar to jump by scroll position, or use **Previous screen** and **Next screen** to read one screen at a time. For horizontal strips, the bar runs below the preview. For other aspect ratios, the **Image navigator** shows the whole image or chapter.
+
 **Quit or close the window** to resume on the next launch without arguments. The bookmark identifies the chapter, filename and relative position within that page. **Open → Close** returns to the start screen and disables automatic reopening. Under **Continue reading**, select one of your three most recently read comics to return to its bookmark. Progress is stored in the local application data directory, so read-only comic folders work too.
 
 ## Image and pathology viewing
@@ -107,8 +111,6 @@ Folders and archives such as CBZ use the entire chapter as a continuous strip. A
 For individual images over 16,777,216 pixels, the viewer prepares a window-sized preview first. Non-interlaced PNGs and many WebP images appear in strips. Zoom in or move the pointer over the image and pause to request original detail and inspect exact pixels. The viewer automatically reduces preview resolution and cache sizes on lower-spec computers. Previews are cached only in memory.
 
 **Open long PNGs directly without splitting them.** Standalone non-interlaced 8-bit RGB and RGBA PNGs beyond the usual 67,108,864-pixel or 256 MiB decode budget use a temporary file for full-resolution viewing, up to 268,435,456 pixels. Press **F** to see the full image or **W** to fit its width.
-
-When the longer side of a single image is at least three times the shorter side and only part of the image is visible, the sidebar switches to the **Long image navigator**. Click or drag the progress bar to jump, drag the yellow frame in the nearby preview to fine-tune the view, or use **Previous screen** and **Next screen** to move one screen at a time. For horizontal images, the bar runs below the preview.
 
 The temporary file uses 3 or 4 bytes per pixel and is released on close or when switching images. If temporary storage runs out, the status bar shows **Preview** and the overview remains available. Masks and other single-image formats retain the usual decode limits. See [format coverage](docs/compatibility.md) for details.
 

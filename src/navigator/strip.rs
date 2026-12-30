@@ -1,5 +1,5 @@
 //! A global scrubber plus an undistorted, draggable view of nearby screens.
-use super::{Camera, Language, Navigator, Palette};
+use super::{Language, Navigator, Palette};
 use crate::theme;
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, CursorIcon, FontId, Pos2, Rect, Sense, Stroke, StrokeKind,
@@ -7,7 +7,7 @@ use eframe::egui::{
 };
 
 pub(super) struct View {
-    // 0 = horizontal, 1 = vertical, in source pixel coordinates.
+    // 0 = horizontal, 1 = vertical, in content coordinates.
     axis: usize,
     size: [f64; 2],
     center: [f64; 2],
@@ -46,12 +46,12 @@ impl View {
             axis: usize::from(size[1] >= size[0]),
             size,
             center: std::array::from_fn(|i| (visible[i] + visible[i + 2]) / 2.),
-            extent: std::array::from_fn(|i| (visible[i + 2] - visible[i]).min(size[i])),
+            extent: std::array::from_fn(|i| visible[i + 2] - visible[i]),
         }
     }
 
     fn travel(&self) -> f64 {
-        self.size[self.axis] - self.extent[self.axis]
+        (self.size[self.axis] - self.extent[self.axis]).max(0.)
     }
 
     // Measure the scrollable distance, so the first and last screens reach 0% and 100%.
@@ -62,29 +62,31 @@ impl View {
         ((self.center[self.axis] - self.extent[self.axis] / 2.) / self.travel()).clamp(0., 1.)
     }
 
-    fn pan(&self, camera: &mut Camera, point: [f64; 2]) {
-        let center = std::array::from_fn(|i| {
-            let half = self.extent[i] / 2.;
+    fn pan(&self, point: [f64; 2]) -> [f64; 2] {
+        std::array::from_fn(|i| {
+            let half = self.extent[i].min(self.size[i]) / 2.;
             point[i].clamp(half, self.size[i] - half)
-        });
-        camera.center_on(center, self.size);
+        })
     }
 
-    fn jump(&self, camera: &mut Camera, fraction: f64) {
+    fn jump(&self, fraction: f64) -> [f64; 2] {
         let mut point = self.center;
         point[self.axis] = self.extent[self.axis] / 2. + fraction.clamp(0., 1.) * self.travel();
-        self.pan(camera, point);
+        self.pan(point)
+    }
+
+    // Size the region in screens, independently of how much sidebar space
+    // is left under the file metadata. Only its on-screen scale should vary.
+    fn span(&self) -> [f64; 2] {
+        [0, 1].map(|i| {
+            let screens = if i == self.axis { 2.5 } else { 1.5 };
+            self.size[i].min(screens * self.extent[i])
+        })
     }
 
     fn map(&self, slot: Rect) -> Map {
-        let a = self.axis;
-        let b = 1 - a;
-        let room = slot.size();
-        // Roughly 0.75 screen on either side. At high zoom crop both axes to
-        // keep the viewport legible rather than shrinking it to a tiny dot.
-        let scale = (f64::from(room[a]) / (2.5 * self.extent[a]).min(self.size[a]))
-            .min(f64::from(room[b]) / (1.5 * self.extent[b]).min(self.size[b]));
-        let span = [0, 1].map(|i| self.size[i].min(f64::from(room[i]) / scale));
+        let span = self.span();
+        let scale = (f64::from(slot.width()) / span[0]).min(f64::from(slot.height()) / span[1]);
         let origin = std::array::from_fn(|i| {
             (self.center[i] - span[i] / 2.).clamp(0., self.size[i] - span[i])
         });
@@ -101,7 +103,8 @@ impl View {
     fn frame(&self, map: Map) -> Rect {
         let corner = |sign: f64| {
             let [x, y] = [0, 1].map(|i| {
-                ((self.center[i] + sign * self.extent[i] / 2. - map.origin[i]) * map.scale) as f32
+                let local = self.center[i] - map.origin[i];
+                ((local + sign * self.extent[i] / 2.) * map.scale) as f32
             });
             map.rect.min + vec2(x, y)
         };
@@ -112,11 +115,11 @@ impl View {
         &self,
         ui: &mut egui::Ui,
         nav: &mut Navigator,
-        camera: &mut Camera,
         lang: Language,
         p: Palette,
         paint: impl FnOnce(&egui::Painter, Rect, [f64; 4]),
-    ) {
+    ) -> Option<[f64; 2]> {
+        let mut target = None;
         ui.horizontal(|ui| {
             ui.set_height(20.);
             let title = lang.ui_text("长图导航", "Long image navigator");
@@ -141,11 +144,19 @@ impl View {
             });
         });
         ui.add_space(2.);
+        const RAIL_WIDTH: f32 = 48.;
+        const GAP: f32 = 8.;
+        const PADDING: f32 = 4.;
         let vertical = self.axis == 1;
         let width = ui.available_width().max(96.);
         let height = (ui.available_height() - 44.).clamp(220., 420.);
         let height = if vertical {
-            height
+            // Leave room for the rail, gap and inner padding. Avoid tall
+            // empty margins when the sidebar has only a few metadata rows.
+            let [w, h] = self.span();
+            let inner_width = width - RAIL_WIDTH - GAP - 2. * PADDING;
+            let fitted = inner_width * (h / w) as f32 + 2. * PADDING;
+            height.min(fitted.max(220.))
         } else {
             height.min(width * 0.8)
         };
@@ -153,18 +164,18 @@ impl View {
         let mut local = slot;
         let mut rail = slot;
         if vertical {
-            rail.min.x = slot.right() - 48.;
-            local.max.x = rail.left() - 8.;
+            rail.min.x = slot.right() - RAIL_WIDTH;
+            local.max.x = rail.left() - GAP;
         } else {
             rail.min.y = slot.bottom() - 36.;
-            local.max.y = rail.top() - 8.;
+            local.max.y = rail.top() - GAP;
         }
 
         let response = ui.interact(local, ui.id().with("nearby"), Sense::click_and_drag());
         if !response.dragged() && !response.drag_stopped() {
             nav.frozen = None;
         }
-        let inner = local.shrink(4.);
+        let inner = local.shrink(PADDING);
         let map = nav.frozen.unwrap_or_else(|| self.map(inner));
         let frame = self.frame(map);
         if response.drag_started() {
@@ -188,9 +199,9 @@ impl View {
                     let hi = bounds[i + 2] - half;
                     point[i] = (point[i] + nav.grab[i]).clamp(lo, hi.max(lo));
                 }
-                self.pan(camera, point);
+                target = Some(self.pan(point));
             } else if response.clicked() {
-                self.pan(camera, point);
+                target = Some(self.pan(point));
             }
         }
         if response.drag_stopped() {
@@ -235,7 +246,7 @@ impl View {
             Stroke::new(1., Color32::from_black_alpha(48)),
             StrokeKind::Outside,
         );
-        self.rail(ui, rail, camera, lang, p);
+        target = self.rail(ui, rail, lang, p).or(target);
         ui.add_space(4.);
         ui.horizontal(|ui| {
             let w = ((ui.available_width() - ui.spacing().item_spacing.x) / 2.).max(1.);
@@ -254,20 +265,20 @@ impl View {
                     .on_hover_text(format!("{label}  ·  {hint}"))
                     .clicked()
                 {
-                    self.jump(
-                        camera,
+                    target = Some(self.jump(
                         self.progress()
                             + dir
                                 * f64::from(crate::interaction::PAGE_FRACTION)
                                 * self.extent[self.axis]
                                 / self.travel(),
-                    );
+                    ));
                 }
             }
         });
+        target
     }
 
-    fn rail(&self, ui: &mut egui::Ui, rail: Rect, camera: &mut Camera, lang: Language, p: Palette) {
+    fn rail(&self, ui: &mut egui::Ui, rail: Rect, lang: Language, p: Palette) -> Option<[f64; 2]> {
         let a = self.axis;
         let vertical = a == 1;
         let start = rail.min[a] + if vertical { 9. } else { 14. };
@@ -367,11 +378,10 @@ impl View {
             CornerRadius::same(1),
             fg.gamma_multiply(0.72),
         );
-        if let Some(pos) = response.interact_pointer_pos()
-            && (response.clicked() || response.dragged() || response.drag_stopped())
-        {
-            self.jump(camera, f64::from((pos[a] - start) / length));
-        }
+        let target = response
+            .interact_pointer_pos()
+            .filter(|_| response.clicked() || response.dragged() || response.drag_stopped())
+            .map(|pos| self.jump(f64::from((pos[a] - start) / length)));
         let tip = if let Some(pos) = response.hover_pos() {
             let pct = ((pos[a] - start) / length).clamp(0., 1.) * 100.;
             format!(
@@ -389,6 +399,7 @@ impl View {
                 CursorIcon::ResizeHorizontal
             })
             .on_hover_text(tip);
+        target
     }
 }
 
@@ -465,7 +476,7 @@ fn step_button(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::navigator::is_long;
+    use crate::{navigator::is_long, render::Camera};
     use egui::{Event, PointerButton};
 
     #[test]
@@ -482,7 +493,7 @@ mod tests {
             let v = View::new(size, cam.visible(rect));
             assert_eq!(v.axis, a);
             for t in [0., 0.5, 1.] {
-                v.jump(&mut cam, t);
+                cam.center_on(v.jump(t), size);
                 let bounds = cam.visible(rect);
                 let next = View::new(size, bounds);
                 assert_eq!(next.progress(), t);
@@ -503,6 +514,56 @@ mod tests {
     }
 
     #[test]
+    fn tall_and_compact_sidebars_show_the_same_nearby_content() {
+        let size = [1200., 49065.];
+        let view = View::new(size, [0., 20658., 1200., 21570.]);
+        for h in [263., 412.] {
+            let map = view.map(Rect::from_min_size(Pos2::ZERO, vec2(184., h)));
+            let [_, top, _, bottom] = map.bounds(size);
+            assert!((top - 19974.).abs() < 0.01);
+            assert!((bottom - 22254.).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn short_last_page_at_top_keeps_its_frame_but_seek_ends_at_real_bottom() {
+        let size = [1200., 5291.];
+        // A file jump can leave blank space under a final 24-pixel slice.
+        let view = View::new(size, [-100., 5267., 1300., 6167.]);
+        let map = view.map(Rect::from_min_size(Pos2::ZERO, vec2(180., 320.)));
+        let frame = view.frame(map);
+        assert_eq!(view.progress(), 1.);
+        assert_eq!(view.jump(1.), [600., 4841.]);
+        assert_eq!(view.jump(0.), [600., 450.]);
+        assert!((frame.bottom() - map.rect.bottom()).abs() < 0.01);
+        assert!((f64::from(frame.height()) / map.scale - 24.).abs() < 0.01);
+        assert!((frame.width() - map.rect.width()).abs() < 0.01);
+    }
+
+    #[test]
+    fn normalized_chapter_at_maximum_zoom_keeps_the_frame_inside_the_preview() {
+        let slot = Rect::from_min_size(pos2(1070., 275.), vec2(184., 360.));
+        let w = 984. / 262144.;
+        let h = 748. / 262144.;
+        for size in [[1., 49065. / 1200.], [1., 1. / 50.], [1., 1_000_000.]] {
+            for t in [0., 0.429, 1.] {
+                let x = (size[0] - w) * t;
+                let y = (size[1] - h) * t;
+                let view = View::new(size, [x, y, x + w, y + h]);
+                let map = view.map(slot);
+                let frame = view.frame(map);
+                assert!((view.progress() - t).abs() < 1e-10);
+                assert!((f64::from(frame.width()) - w * map.scale).abs() < 0.001);
+                assert!((f64::from(frame.height()) - h * map.scale).abs() < 0.001);
+                let [l, t, r, b] = map.bounds(size);
+                assert!(l >= 0. && t >= 0. && r <= size[0] && b <= size[1]);
+                assert!(l <= x + 1e-8 && t <= y + 1e-8);
+                assert!(r >= x + w - 1e-8 && b >= y + h - 1e-8);
+            }
+        }
+    }
+
+    #[test]
     fn track_click_and_drag_reach_both_ends_without_moving_across_the_strip() {
         let ctx = egui::Context::default();
         let rect = Rect::from_min_size(pos2(5., 10.), vec2(68., 318.));
@@ -518,13 +579,11 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    view.rail(
-                        ui,
-                        rect,
-                        &mut cam,
-                        Language::English,
-                        crate::theme::NIGHT_PALETTE,
-                    );
+                    if let Some(center) =
+                        view.rail(ui, rect, Language::English, crate::theme::NIGHT_PALETTE)
+                    {
+                        cam.center_on(center, size);
+                    }
                 },
             );
             let view = View::new(size, cam.visible(canvas));
@@ -577,14 +636,15 @@ mod tests {
                 },
                 |ui| {
                     ui.set_width(248.);
-                    view.show(
+                    if let Some(center) = view.show(
                         ui,
                         &mut nav,
-                        &mut cam,
                         Language::English,
                         crate::theme::NIGHT_PALETTE,
                         |_, rect, bounds| map = Some((rect, bounds)),
-                    );
+                    ) {
+                        cam.center_on(center, size);
+                    }
                 },
             );
             (map.unwrap(), cam.visible(canvas))
@@ -628,7 +688,6 @@ mod tests {
                 view.show(
                     ui,
                     &mut nav,
-                    &mut cam,
                     Language::English,
                     crate::theme::NIGHT_PALETTE,
                     |_, _, _| {},

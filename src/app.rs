@@ -689,14 +689,26 @@ impl Viewer {
                                     p,
                                     lang.ui_text("全景导航", "Slide navigator"),
                                 );
-                                slide.navigator.show(
-                                    ui,
-                                    &mut self.camera,
-                                    [base.width.into(), base.height.into()],
-                                    slide.canvas.preview.as_ref(),
-                                    lang,
-                                    p,
-                                );
+                                if let Some(preview) = &slide.canvas.preview {
+                                    let size = [base.width.into(), base.height.into()];
+                                    let target = slide.navigator.show_overview(
+                                        ui,
+                                        size,
+                                        lang,
+                                        p,
+                                        |painter, rect, _| {
+                                            painter.rect_filled(rect, 0., egui::Color32::WHITE);
+                                            render::paint_texture(painter, preview, rect);
+                                        },
+                                    );
+                                    if let Some(center) = target {
+                                        self.camera.center_on(center, size);
+                                    }
+                                } else {
+                                    ui.label(
+                                        lang.ui_text("全景预览尚未就绪", "Overview unavailable"),
+                                    );
+                                }
                                 if let Some(target) = slide.requested.first().map(|tile| tile.level)
                                 {
                                     let level = slide.canvas.displayed_level;

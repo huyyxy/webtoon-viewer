@@ -1,8 +1,4 @@
-use crate::{
-    i18n::Language,
-    render::{Camera, paint_texture},
-    theme::Palette,
-};
+use crate::{i18n::Language, theme::Palette};
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, vec2};
 
 mod strip;
@@ -12,73 +8,52 @@ pub(crate) fn is_long([w, h]: [f64; 2]) -> bool {
 }
 
 #[derive(Default)]
-pub(super) struct Navigator {
+pub(crate) struct Navigator {
     // World coordinates of the main canvas edges, including its margins.
     visible: Option<[f64; 4]>,
     grab: [f64; 2],
     frozen: Option<strip::Map>,
 }
 impl Navigator {
-    pub(super) fn update(&mut self, visible: [f64; 4]) -> bool {
+    pub(crate) fn update(&mut self, visible: [f64; 4]) -> bool {
         self.visible.replace(visible) != Some(visible)
     }
 
-    pub(super) fn image_is_clipped(&self, [w, h]: [f64; 2]) -> bool {
+    pub(crate) fn image_is_clipped(&self, [w, h]: [f64; 2]) -> bool {
         self.visible.is_some_and(|[left, top, right, bottom]| {
             left > 0. || top > 0. || right < w || bottom < h
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn show_with_detail(
+    /// Paint a region of the content into the given rectangle and return the
+    /// requested viewport center in the same coordinates as `size` and `visible`.
+    pub(crate) fn show(
         &mut self,
         ui: &mut egui::Ui,
-        camera: &mut Camera,
         size: [f64; 2],
-        preview: Option<&egui::TextureHandle>,
         lang: Language,
         p: Palette,
         paint: impl FnOnce(&egui::Painter, Rect, [f64; 4]),
-    ) {
+    ) -> Option<[f64; 2]> {
         if is_long(size)
-            && let (Some(visible), Some(texture)) = (self.visible, preview)
+            && let Some(visible) = self.visible
         {
-            let view = strip::View::new(size, visible);
-            view.show(ui, self, camera, lang, p, |painter, rect, bounds| {
-                let uv = |i| {
-                    Pos2::new(
-                        (bounds[i] / size[0]) as f32,
-                        (bounds[i + 1] / size[1]) as f32,
-                    )
-                };
-                painter.rect_filled(rect, 0., Color32::WHITE);
-                painter.image(
-                    texture.id(),
-                    rect,
-                    Rect::from_min_max(uv(0), uv(2)),
-                    Color32::WHITE,
-                );
-                paint(painter, rect, bounds);
-            });
+            strip::View::new(size, visible).show(ui, self, lang, p, paint)
         } else {
             crate::theme::section_title(ui, p, lang.ui_text("全景导航", "Image navigator"));
-            self.show(ui, camera, size, preview, lang, p);
+            self.show_overview(ui, size, lang, p, paint)
         }
     }
 
-    pub(super) fn show(
+    // Whole-slide images always use the full overview, even for long slides.
+    pub(crate) fn show_overview(
         &mut self,
         ui: &mut egui::Ui,
-        camera: &mut Camera,
         size: [f64; 2],
-        preview: Option<&egui::TextureHandle>,
         lang: Language,
         p: Palette,
-    ) {
-        let Some(texture) = preview else {
-            ui.label(lang.ui_text("全景预览尚未就绪", "Overview unavailable"));
-            return;
-        };
+        paint: impl FnOnce(&egui::Painter, Rect, [f64; 4]),
+    ) -> Option<[f64; 2]> {
         let width = ui.available_width();
         let (slot, _) = ui.allocate_exact_size(vec2(width, 158.), Sense::hover());
         let scale = (width / size[0] as f32).min(slot.height() / size[1] as f32);
@@ -99,11 +74,9 @@ impl Navigator {
             Stroke::new(1., p.border_subtle),
             StrokeKind::Inside,
         );
-        painter.rect_filled(map, 0., Color32::WHITE);
-        paint_texture(painter, texture, map);
-        let Some([x0, y0, x1, y1]) = self.visible else {
-            return;
-        };
+        let painter = painter.with_clip_rect(map);
+        paint(&painter, map, [0., 0., size[0], size[1]]);
+        let [x0, y0, x1, y1] = self.visible?;
         let to_map = |x: f64, y: f64| {
             map.min
                 + vec2(
@@ -119,7 +92,6 @@ impl Navigator {
         };
         let frame = Rect::from_min_max(to_map(x0, y0), to_map(x1, y1)).intersect(map);
         if frame.is_positive() {
-            let painter = painter.with_clip_rect(map);
             painter.rect_stroke(
                 frame,
                 0.,
@@ -133,11 +105,7 @@ impl Navigator {
                 StrokeKind::Inside,
             );
             if frame.width().min(frame.height()) < 5. {
-                painter.circle_stroke(
-                    frame.center(),
-                    4.,
-                    Stroke::new(1.5_f32, p.overlay_accent),
-                );
+                painter.circle_stroke(frame.center(), 4., Stroke::new(1.5_f32, p.overlay_accent));
             }
         }
         if response.drag_started() {
@@ -150,12 +118,13 @@ impl Navigator {
                 self.grab = [(x0 + x1) * 0.5 - x, (y0 + y1) * 0.5 - y];
             }
         }
+        let mut target = None;
         if let Some(pos) = response.interact_pointer_pos() {
             let [x, y] = to_world(pos);
             if response.clicked() {
-                camera.center_on([x, y], size);
+                target = Some([x, y]);
             } else if response.dragged() || response.drag_stopped() {
-                camera.center_on([x + self.grab[0], y + self.grab[1]], size);
+                target = Some([x + self.grab[0], y + self.grab[1]]);
             }
         }
         response
@@ -164,20 +133,41 @@ impl Navigator {
                 "点击定位，拖动视野框平移",
                 "Click to center or drag the viewport to pan",
             ));
+        target
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::Camera;
+
+    #[test]
+    fn long_content_uses_nearby_bounds_unless_overview_is_forced() {
+        let ctx = egui::Context::default();
+        let size = [1200., 49065.];
+        let mut nav = Navigator::default();
+        nav.update([0., 20658., 1200., 21570.]);
+        let mut nearby = None;
+        let mut overview = None;
+        let _ = ctx.run_ui(Default::default(), |ui| {
+            ui.set_width(248.);
+            let lang = Language::English;
+            let p = crate::theme::NIGHT_PALETTE;
+            let target = nav.show(ui, size, lang, p, |_, _, bounds| nearby = Some(bounds));
+            assert!(target.is_none());
+            let target =
+                nav.show_overview(ui, size, lang, p, |_, _, bounds| overview = Some(bounds));
+            assert!(target.is_none());
+        });
+        let [_, top, _, bottom] = nearby.unwrap();
+        assert!(top > 0. && top < 20658. && bottom > 21570. && bottom < size[1]);
+        assert_eq!(overview, Some([0., 0., size[0], size[1]]));
+    }
+
     #[test]
     fn click_centers_and_off_center_drag_preserves_grab_point() {
         let ctx = egui::Context::default();
-        let texture = ctx.load_texture(
-            "overview",
-            egui::ColorImage::filled([1, 1], Color32::WHITE),
-            Default::default(),
-        );
         let size = [1580.; 2];
         let canvas = Rect::from_min_size(Pos2::ZERO, vec2(400., 400.));
         let mut camera = Camera::default();
@@ -193,14 +183,18 @@ mod tests {
                 },
                 |ctx| {
                     egui::CentralPanel::default().show(ctx, |ui| {
-                        nav.show(
+                        if let Some(center) = nav.show(
                             ui,
-                            &mut camera,
                             size,
-                            Some(&texture),
                             Language::English,
                             crate::theme::NIGHT_PALETTE,
-                        )
+                            |p, rect, bounds| {
+                                assert_eq!(bounds, [0., 0., 1580., 1580.]);
+                                p.rect_filled(rect, 0., Color32::WHITE);
+                            },
+                        ) {
+                            camera.center_on(center, size);
+                        }
                     });
                 },
             );

@@ -446,8 +446,8 @@ pub fn dropdown_button(ui: &mut Ui, p: Palette, label: &str, fixed_width: Option
     let (rect, response) = ui.allocate_exact_size(vec2(width, 27.), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, enabled, label));
     if ui.is_rect_visible(rect) {
-        let open =
-            enabled && egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+        let open = enabled
+            && egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
         let hovered = enabled && (response.hovered() || response.has_focus());
         let active = enabled && response.is_pointer_button_down_on();
         let (fill, border, text_color, chevron_color) = if !enabled {
@@ -477,13 +477,8 @@ pub fn dropdown_button(ui: &mut Ui, p: Palette, label: &str, fixed_width: Option
             )
         };
         let galley = single_line(ui, label, (rect.width() - 32.).max(1.), text_color);
-        ui.painter().rect(
-            rect,
-            6.,
-            fill,
-            Stroke::new(1., border),
-            StrokeKind::Inside,
-        );
+        ui.painter()
+            .rect(rect, 6., fill, Stroke::new(1., border), StrokeKind::Inside);
         ui.painter().galley(
             pos2(rect.left() + 9., optical_text_y(rect, &galley)),
             galley,
@@ -584,7 +579,11 @@ pub fn menu_item(
         if selected {
             let c = pos2(rect.left() + 13.5, rect.center().y + 0.5);
             ui.painter().add(egui::Shape::line(
-                vec![c + vec2(-3.5, -0.5), c + vec2(-1.0, 2.5), c + vec2(4.0, -3.5)],
+                vec![
+                    c + vec2(-3.5, -0.5),
+                    c + vec2(-1.0, 2.5),
+                    c + vec2(4.0, -3.5),
+                ],
                 Stroke::new(1.6, p.accent_text),
             ));
         }
@@ -598,9 +597,9 @@ pub fn menu_item(
             } else {
                 p.text_secondary
             };
-            let key_galley = ui
-                .painter()
-                .layout_no_wrap(key.to_owned(), FontId::monospace(11.0), key_color);
+            let key_galley =
+                ui.painter()
+                    .layout_no_wrap(key.to_owned(), FontId::monospace(11.0), key_color);
             let badge_w = (key_galley.size().x + 10.0).max(20.0);
             let badge_rect = Rect::from_center_size(
                 pos2(rect.right() - 8.0 - badge_w * 0.5, rect.center().y),
