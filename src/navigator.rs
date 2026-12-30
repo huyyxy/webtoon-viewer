@@ -92,7 +92,13 @@ impl Navigator {
             Sense::click_and_drag(),
         );
         let painter = ui.painter();
-        painter.rect_filled(slot, 3., p.canvas_bg);
+        painter.rect(
+            slot,
+            egui::CornerRadius::same(6),
+            p.canvas_bg,
+            Stroke::new(1., p.border_subtle),
+            StrokeKind::Inside,
+        );
         painter.rect_filled(map, 0., Color32::WHITE);
         paint_texture(painter, texture, map);
         let Some([x0, y0, x1, y1]) = self.visible else {
@@ -117,20 +123,20 @@ impl Navigator {
             painter.rect_stroke(
                 frame,
                 0.,
-                Stroke::new(3.0_f32, Color32::BLACK),
+                Stroke::new(2.5_f32, Color32::from_black_alpha(205)),
                 StrokeKind::Inside,
             );
             painter.rect_stroke(
                 frame,
                 0.,
-                Stroke::new(1.5_f32, Color32::from_rgb(255, 203, 53)),
+                Stroke::new(1.5_f32, p.overlay_accent),
                 StrokeKind::Inside,
             );
             if frame.width().min(frame.height()) < 5. {
                 painter.circle_stroke(
                     frame.center(),
                     4.,
-                    Stroke::new(1.5_f32, Color32::from_rgb(255, 203, 53)),
+                    Stroke::new(1.5_f32, p.overlay_accent),
                 );
             }
         }

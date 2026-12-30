@@ -276,7 +276,7 @@ impl View {
                 || self.data.detail.is_some()
                 || self.mode != Mode::Original)
         {
-            self.mask_controls(ui, l);
+            self.mask_controls(ui, l, palette);
         }
         let size = self.size();
         if self.navigator.image_is_clipped(size) {
@@ -340,22 +340,15 @@ impl View {
                     }
                 },
             );
-            let zoom = camera.pixel_scale() * f64::from(ui.ctx().pixels_per_point()) * 100.;
-            crate::theme::kv_row(
-                ui,
-                palette,
-                l.ui_text("缩放比例", "Zoom"),
-                format!("{zoom:.1}%"),
-            );
         }
         if self.mode == Mode::Class {
             self.legend(ui, l);
         }
     }
 
-    fn mask_controls(&mut self, ui: &mut egui::Ui, l: Language) {
-        ui.separator();
-        ui.label(l.ui_text("显示为", "Display as"));
+    fn mask_controls(&mut self, ui: &mut egui::Ui, l: Language, palette: crate::theme::Palette) {
+        crate::theme::section_divider(ui, palette);
+        crate::theme::section_title(ui, palette, l.ui_text("显示为", "Display as"));
         let old = (self.mode, self.aura);
         for (mode, zh, en) in [
             (Mode::Original, "原图", "Original"),

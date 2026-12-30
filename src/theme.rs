@@ -439,37 +439,239 @@ pub fn single_line(ui: &Ui, label: &str, width: f32, color: Color32) -> Arc<egui
 }
 
 pub fn dropdown_button(ui: &mut Ui, p: Palette, label: &str, fixed_width: Option<f32>) -> Response {
-    let galley = single_line(
-        ui,
-        label,
-        fixed_width.map_or(f32::INFINITY, |w| w - 32.),
-        p.text_primary,
-    );
-    let width = fixed_width.unwrap_or(galley.size().x + 32.);
+    let enabled = ui.is_enabled();
+    let max_label_width = fixed_width.map_or(f32::INFINITY, |w| (w - 32.).max(1.));
+    let measure = single_line(ui, label, max_label_width, p.text_primary);
+    let width = fixed_width.unwrap_or(measure.size().x + 32.);
     let (rect, response) = ui.allocate_exact_size(vec2(width, 27.), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, label));
-    let fill = if response.hovered() || response.has_focus() {
-        p.hover_bg
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, enabled, label));
+    if ui.is_rect_visible(rect) {
+        let open =
+            enabled && egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+        let hovered = enabled && (response.hovered() || response.has_focus());
+        let active = enabled && response.is_pointer_button_down_on();
+        let (fill, border, text_color, chevron_color) = if !enabled {
+            (
+                p.surface_control,
+                p.border_subtle,
+                p.text_muted,
+                p.text_muted,
+            )
+        } else if open {
+            (
+                p.selected_bg,
+                p.selected_border,
+                p.accent_text,
+                p.accent_text,
+            )
+        } else if active {
+            (p.active_bg, p.border_hover, p.text_primary, p.text_primary)
+        } else if hovered {
+            (p.hover_bg, p.border_hover, p.text_primary, p.text_primary)
+        } else {
+            (
+                p.surface_control,
+                p.border_subtle,
+                p.text_primary,
+                p.text_secondary,
+            )
+        };
+        let galley = single_line(ui, label, (rect.width() - 32.).max(1.), text_color);
+        ui.painter().rect(
+            rect,
+            6.,
+            fill,
+            Stroke::new(1., border),
+            StrokeKind::Inside,
+        );
+        ui.painter().galley(
+            pos2(rect.left() + 9., optical_text_y(rect, &galley)),
+            galley,
+            text_color,
+        );
+        let c = pos2(rect.right() - 11., rect.center().y);
+        let dir = if open { -1. } else { 1. };
+        ui.painter().add(egui::Shape::line(
+            vec![
+                c + vec2(-3.5, -1.5 * dir),
+                c + vec2(0., 2. * dir),
+                c + vec2(3.5, -1.5 * dir),
+            ],
+            Stroke::new(1.4, chevron_color),
+        ));
+    }
+    if enabled {
+        response.on_hover_cursor(CursorIcon::PointingHand)
     } else {
-        p.surface_control
-    };
-    ui.painter().rect(
-        rect,
-        6.,
-        fill,
-        Stroke::new(1., p.border_subtle),
-        StrokeKind::Inside,
+        response
+    }
+}
+
+pub fn menu_divider(ui: &mut Ui, p: Palette) {
+    ui.add_space(3.0);
+    let width = ui.available_width().max(1.0);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 1.0), Sense::hover());
+    ui.painter().line_segment(
+        [
+            pos2(rect.left() + 6.0, rect.center().y),
+            pos2(rect.right() - 6.0, rect.center().y),
+        ],
+        Stroke::new(1.0_f32, p.border_subtle),
     );
-    ui.painter().galley(
-        pos2(rect.left() + 9., optical_text_y(rect, &galley)),
-        galley,
-        p.text_primary,
-    );
-    let c = pos2(rect.right() - 11., rect.center().y);
-    ui.painter().add(egui::Shape::line(
-        vec![c + vec2(-3.5, -1.5), c + vec2(0., 2.), c + vec2(3.5, -1.5)],
-        Stroke::new(1.4, p.text_secondary),
-    ));
+    ui.add_space(3.0);
+}
+
+pub fn menu_item(
+    ui: &mut Ui,
+    p: Palette,
+    selected: bool,
+    label: &str,
+    hint: Option<&str>,
+    shortcut: Option<&str>,
+) -> Response {
+    let width = ui.available_width().max(120.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 28.0), Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Button, ui.is_enabled(), selected, label)
+    });
+    if ui.is_rect_visible(rect) {
+        let hovered = response.hovered();
+        let focused = response.has_focus();
+        let active = response.is_pointer_button_down_on();
+        let (fill, stroke) = if selected {
+            let bg = if hovered || active || focused {
+                p.selected_hover_bg
+            } else {
+                p.selected_bg
+            };
+            let stroke = if focused {
+                Stroke::new(1.5_f32, p.accent)
+            } else {
+                Stroke::new(1.0_f32, p.selected_border)
+            };
+            (bg, stroke)
+        } else if active {
+            (
+                p.active_bg,
+                if focused {
+                    Stroke::new(1.5_f32, p.accent)
+                } else {
+                    Stroke::NONE
+                },
+            )
+        } else if hovered || focused {
+            (
+                p.hover_bg,
+                if focused {
+                    Stroke::new(1.5_f32, p.accent)
+                } else {
+                    Stroke::NONE
+                },
+            )
+        } else {
+            (Color32::TRANSPARENT, Stroke::NONE)
+        };
+        if fill != Color32::TRANSPARENT || stroke != Stroke::NONE {
+            ui.painter().rect(
+                rect,
+                CornerRadius::same(6),
+                fill,
+                stroke,
+                StrokeKind::Inside,
+            );
+        }
+
+        if selected {
+            let c = pos2(rect.left() + 13.5, rect.center().y + 0.5);
+            ui.painter().add(egui::Shape::line(
+                vec![c + vec2(-3.5, -0.5), c + vec2(-1.0, 2.5), c + vec2(4.0, -3.5)],
+                Stroke::new(1.6, p.accent_text),
+            ));
+        }
+
+        let mut text_right = rect.right() - 10.0;
+        if let Some(key) = shortcut {
+            let key_color = if selected {
+                p.accent_text
+            } else if hovered || focused {
+                p.text_primary
+            } else {
+                p.text_secondary
+            };
+            let key_galley = ui
+                .painter()
+                .layout_no_wrap(key.to_owned(), FontId::monospace(11.0), key_color);
+            let badge_w = (key_galley.size().x + 10.0).max(20.0);
+            let badge_rect = Rect::from_center_size(
+                pos2(rect.right() - 8.0 - badge_w * 0.5, rect.center().y),
+                vec2(badge_w, 18.0),
+            );
+            let (badge_fill, badge_stroke) = if selected {
+                (
+                    p.surface_popup.lerp_to_gamma(p.accent, 0.16),
+                    p.selected_border,
+                )
+            } else {
+                (p.surface_control, p.border_control)
+            };
+            ui.painter().rect(
+                badge_rect,
+                CornerRadius::same(4),
+                badge_fill,
+                Stroke::new(1.0, badge_stroke),
+                StrokeKind::Inside,
+            );
+            ui.painter().galley(
+                pos2(
+                    (badge_rect.center().x - key_galley.size().x * 0.5).round(),
+                    optical_text_y(badge_rect, &key_galley),
+                ),
+                key_galley,
+                key_color,
+            );
+            text_right = badge_rect.left() - 10.0;
+        }
+
+        let label_left = rect.left() + 26.0;
+        let max_text_width = (text_right - label_left).max(1.0);
+        let text_color = if selected {
+            p.accent_text
+        } else {
+            p.text_primary
+        };
+        let mut job = egui::text::LayoutJob::default();
+        job.append(
+            label,
+            0.0,
+            egui::TextFormat {
+                font_id: FontId::proportional(13.0),
+                color: text_color,
+                ..Default::default()
+            },
+        );
+        if let Some(hint) = hint {
+            job.append(
+                &format!("  ·  {hint}"),
+                0.0,
+                egui::TextFormat {
+                    font_id: FontId::proportional(11.5),
+                    color: if selected {
+                        p.text_secondary
+                    } else {
+                        p.text_muted
+                    },
+                    ..Default::default()
+                },
+            );
+        }
+        job.wrap = egui::text::TextWrapping::truncate_at_width(max_text_width);
+        let galley = ui.painter().layout_job(job);
+        ui.painter().galley(
+            pos2(label_left, optical_text_y(rect, &galley)),
+            galley,
+            text_color,
+        );
+    }
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 

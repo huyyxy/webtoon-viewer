@@ -49,6 +49,20 @@ enum Content {
     Exam(Box<ExamView>),
 }
 
+impl Content {
+    fn auto_resolved_mode(&self) -> Option<DisplayMode> {
+        match self {
+            Content::Comic(reader) => reader.auto_resolved_mode(),
+            Content::Raster(view) => Some(DisplayMode::Auto.resolve(view.size())),
+            Content::Slide(slide) => (slide.associated_name.is_none()
+                || slide.associated.is_some())
+            .then_some(Camera::MEDICAL_AUTO_MODE),
+            Content::Exam(exam) => exam.frame.is_some().then_some(Camera::MEDICAL_AUTO_MODE),
+            Content::Empty => None,
+        }
+    }
+}
+
 #[derive(Default)]
 struct Unlock {
     input: String,

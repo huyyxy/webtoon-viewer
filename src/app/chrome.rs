@@ -24,30 +24,95 @@ fn display_controls(
     p: Palette,
     lang: Language,
     current: DisplayMode,
+    auto_resolved: Option<DisplayMode>,
 ) -> Option<DisplayMode> {
     let mut action = None;
-    let width = (ui.available_width() - 300.).clamp(92., 160.);
     let label = mode_label(lang, current);
-    let menu = theme::dropdown_button(ui, p, label, Some(width)).on_hover_text(format!(
-        "{}  ·  {label}",
-        lang.ui_text("显示模式", "Display mode")
-    ));
-    egui::Popup::menu(&menu).show(|ui| {
-        ui.set_min_width(210.);
-        for (mode, key) in DISPLAY_MODES {
-            let name = mode_label(lang, mode);
-            let label = if mode == DisplayMode::Actual {
-                format!("{name} (1:1)")
-            } else {
-                name.to_owned()
-            };
-            let button = egui::Button::selectable(current == mode, label).shortcut_text(key.name());
-            if ui.add(button).clicked() {
-                action = Some(mode);
-                ui.close();
-            }
+    let max_width = (ui.available_width() - 300.).clamp(88., 192.);
+    let natural = theme::single_line(ui, label, (max_width - 32.).max(1.), p.text_primary)
+        .size()
+        .x
+        + 32.;
+    let width = natural.clamp(88., max_width);
+    let tip = if current == DisplayMode::Auto
+        && let Some(resolved) = auto_resolved
+    {
+        format!(
+            "{}  ·  {} ({})",
+            lang.ui_text("显示模式", "Display mode"),
+            label,
+            mode_label(lang, resolved)
+        )
+    } else {
+        format!("{}  ·  {label}", lang.ui_text("显示模式", "Display mode"))
+    };
+    let menu = theme::dropdown_button(ui, p, label, Some(width)).on_hover_text(tip);
+    let auto_hint = auto_resolved.map(|mode| mode_label(lang, mode));
+    let item_width = |name: &str, hint: Option<&str>| {
+        let mut w = ui
+            .painter()
+            .layout_no_wrap(name.to_owned(), FontId::proportional(13.0), p.text_primary)
+            .size()
+            .x;
+        if let Some(hint) = hint {
+            w += ui
+                .painter()
+                .layout_no_wrap(
+                    format!("  ·  {hint}"),
+                    FontId::proportional(11.5),
+                    p.text_muted,
+                )
+                .size()
+                .x;
         }
-    });
+        26. + w + 10. + 22. + 8.
+    };
+    let max_menu_width = (ui.ctx().content_rect().width() - 24.).clamp(168., 300.);
+    let menu_width = DISPLAY_MODES
+        .into_iter()
+        .map(|(mode, _)| {
+            let name = mode_label(lang, mode);
+            if mode == DisplayMode::Actual {
+                item_width(&format!("{name} (1:1)"), None)
+            } else if mode == DisplayMode::Auto {
+                item_width(name, auto_hint)
+            } else {
+                item_width(name, None)
+            }
+        })
+        .fold(168.0_f32, f32::max)
+        .clamp(168., max_menu_width);
+    let popup_frame = egui::Frame::popup(ui.style())
+        .fill(p.surface_popup)
+        .stroke(Stroke::new(1.0, p.border_control))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(egui::Margin::same(5));
+    egui::Popup::menu(&menu)
+        .align(egui::RectAlign::TOP_END)
+        .gap(6.0)
+        .frame(popup_frame)
+        .show(|ui| {
+            ui.set_width(menu_width);
+            ui.spacing_mut().item_spacing.y = 2.0;
+            for (mode, key) in DISPLAY_MODES {
+                if matches!(mode, DisplayMode::Fit | DisplayMode::Actual) {
+                    theme::menu_divider(ui, p);
+                }
+                let name = mode_label(lang, mode);
+                let label = if mode == DisplayMode::Actual {
+                    format!("{name} (1:1)")
+                } else {
+                    name.to_owned()
+                };
+                let hint = (mode == DisplayMode::Auto).then_some(auto_hint).flatten();
+                if theme::menu_item(ui, p, current == mode, &label, hint, Some(key.name()))
+                    .clicked()
+                {
+                    action = Some(mode);
+                    ui.close();
+                }
+            }
+        });
     action
 }
 
@@ -229,16 +294,10 @@ impl Viewer {
     fn zoom_controls(&mut self, ui: &mut egui::Ui, p: Palette) {
         let lang = self.language;
         let dpi = ui.ctx().pixels_per_point();
+        let auto_resolved = self.content.auto_resolved_mode();
         let scale = match &self.content {
             Content::Comic(r) => r.scale(dpi).map(f64::from),
-            Content::Raster(_) => Some(self.camera.pixel_scale() * f64::from(dpi)),
-            Content::Slide(s) if s.associated_name.is_none() || s.associated.is_some() => {
-                Some(self.camera.pixel_scale() * f64::from(dpi))
-            }
-            Content::Exam(e) if e.frame.is_some() => {
-                Some(self.camera.pixel_scale() * f64::from(dpi))
-            }
-            _ => None,
+            _ => auto_resolved.map(|_| self.camera.pixel_scale() * f64::from(dpi)),
         };
         // The enclosing row runs from right to left.
         if theme::toolbar_button(ui, p, "+", false, scale.is_some())
@@ -261,7 +320,7 @@ impl Viewer {
         theme::toolbar_divider(ui, p);
         if let Some(mode) = ui
             .add_enabled_ui(scale.is_some(), |ui| {
-                display_controls(ui, p, lang, self.display_mode())
+                display_controls(ui, p, lang, self.display_mode(), auto_resolved)
             })
             .inner
         {
@@ -551,6 +610,79 @@ mod tests {
     use super::*;
 
     #[test]
+    fn dicom_auto_hint_waits_for_frame_and_fits_long_images() {
+        let mut content = Content::Exam(Box::new(ExamView {
+            catalog: Arc::new(Catalog {
+                studies: vec![],
+                skipped: 0,
+                warnings: vec![],
+            }),
+            selection: Selection::default(),
+            index: 0,
+            displayed_index: None,
+            frame: None,
+            texture: None,
+            window: None,
+            inverted: false,
+            scroll: 0.,
+        }));
+        assert_eq!(content.auto_resolved_mode(), None);
+        if let Content::Exam(view) = &mut content {
+            view.frame = Some(Arc::new(GrayFrame {
+                width: 1,
+                height: 4,
+                pixels: vec![0.; 4],
+                bits: 8,
+                signed: false,
+                invert: false,
+                units: None,
+                default_window: Window {
+                    center: 128.,
+                    width: 256.,
+                    function: VoiFunction::Linear,
+                },
+                windows: vec![],
+                voi: None,
+                range: [0., 255.],
+            }));
+        }
+        assert_eq!(content.auto_resolved_mode(), Some(DisplayMode::Fit));
+    }
+
+    #[test]
+    fn slide_auto_hint_fits_main_image_and_associated_image() {
+        let mut content = Content::Slide(Box::new(SlideView {
+            navigator: Default::default(),
+            info: wsi::Info {
+                format: "slide".into(),
+                levels: vec![wsi::Level {
+                    width: 1200,
+                    height: 4800,
+                    downsample: [1., 1.],
+                }],
+                mpp: None,
+                associated: vec!["label".into()],
+                has_icc: false,
+            },
+            canvas: SlideCanvas::default(),
+            requested: vec![],
+            associated_name: None,
+            associated: None,
+        }));
+        assert_eq!(content.auto_resolved_mode(), Some(DisplayMode::Fit));
+        if let Content::Slide(slide) = &mut content {
+            slide.associated_name = Some("label".into());
+        }
+        assert_eq!(content.auto_resolved_mode(), None);
+        if let Content::Slide(slide) = &mut content {
+            let texture =
+                render::texture(&Context::default(), "label", &image::RgbaImage::new(4, 1));
+            slide.associated = Some((texture, [4, 1]));
+        }
+        assert_eq!(content.auto_resolved_mode(), Some(DisplayMode::Fit));
+    }
+
+    #[test]
     fn display_menu_preserves_shortcuts_without_duplicate_buttons() {
         let click = |pos| {
             [true, false].map(|pressed| egui::Event::PointerButton {
@@ -568,7 +700,10 @@ mod tests {
                 _ => None,
             })
         };
-        for width in [480., 720.] {
+        for (width, resolved, expected_hint) in [
+            (480., DisplayMode::Width, "Auto  ·  Fit to Width"),
+            (720., DisplayMode::Fit, "Auto  ·  Fit to Window"),
+        ] {
             let ctx = Context::default();
             let p = theme::NIGHT_PALETTE;
             let render = |events| {
@@ -586,8 +721,13 @@ mod tests {
                             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                                 ui.spacing_mut().item_spacing.x = 4.;
                                 ui.add_space(148.); // Zoom out, percentage and zoom in.
-                                selected =
-                                    display_controls(ui, p, Language::English, DisplayMode::Custom);
+                                selected = display_controls(
+                                    ui,
+                                    p,
+                                    Language::English,
+                                    DisplayMode::Custom,
+                                    Some(resolved),
+                                );
                                 assert!(ui.available_width() >= 200., "chapter controls");
                             });
                         });
@@ -612,6 +752,53 @@ mod tests {
                 let item = find(&menu, key.name()).expect("menu shortcut");
                 assert_eq!(render(click(item).into()).1, Some(mode));
             }
+            // Verify popup stays right-aligned to the trigger button and shows the Auto hint.
+            let (bar, _) = render(vec![]);
+            let trigger_pos = find(&bar, "Custom").unwrap();
+            let trigger_rect = bar
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Rect(r)
+                        if r.rect.contains(trigger_pos) && (r.rect.height() - 27.).abs() < 1. =>
+                    {
+                        Some(r.rect)
+                    }
+                    _ => None,
+                })
+                .expect("trigger button rect");
+            render(click(trigger_pos).into());
+            let (menu, _) = render(vec![]);
+            let auto_rect = menu
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == expected_hint => {
+                        Some(t.visual_bounding_rect())
+                    }
+                    _ => None,
+                })
+                .expect("auto resolved hint");
+            let key_rect = menu
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == "0" => {
+                        Some(t.visual_bounding_rect())
+                    }
+                    _ => None,
+                })
+                .expect("menu shortcut badge");
+            assert!(
+                key_rect.right() <= trigger_rect.right() + 1.,
+                "menu should not overhang right of trigger: key={} trigger={}",
+                key_rect.right(),
+                trigger_rect.right()
+            );
+            assert!(
+                auto_rect.bottom() < trigger_rect.top(),
+                "menu should open above trigger with a gap"
+            );
         }
     }
 }

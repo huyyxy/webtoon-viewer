@@ -375,6 +375,9 @@ impl Reader {
     pub fn display_mode(&self) -> DisplayMode {
         self.sizing.mode
     }
+    pub fn auto_resolved_mode(&self) -> Option<DisplayMode> {
+        (!self.pages.is_empty()).then(|| DisplayMode::Auto.resolve([1., self.aspect]))
+    }
     pub fn action(&mut self, action: ViewAction) {
         if !self.pages.is_empty() {
             self.actions.push(action);

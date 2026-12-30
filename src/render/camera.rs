@@ -25,6 +25,9 @@ impl Default for Camera {
 }
 
 impl Camera {
+    // Slides (including associated images) and DICOM always open in overview.
+    pub(crate) const MEDICAL_AUTO_MODE: DisplayMode = DisplayMode::Fit;
+
     pub fn mode(&self) -> DisplayMode {
         self.mode
     }
@@ -37,7 +40,7 @@ impl Camera {
     // on whether a preview, a full decode or temporary PNG storage is ready.
     fn resolved(&self, size: [f64; 2], raster: bool) -> DisplayMode {
         if !raster && self.mode == DisplayMode::Auto {
-            DisplayMode::Fit
+            Self::MEDICAL_AUTO_MODE
         } else {
             self.mode.resolve(size)
         }
