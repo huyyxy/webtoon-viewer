@@ -228,7 +228,6 @@ struct Style {
 }
 pub struct View {
     large: Option<canvas::Canvas>,
-    open_at_top: bool,
     navigator: crate::navigator::Navigator,
     preview: Option<egui::TextureHandle>,
     local_preview: Option<([u32; 4], egui::TextureHandle)>,
@@ -245,7 +244,6 @@ impl View {
     pub fn new(data: Raster) -> Self {
         Self {
             large: None,
-            open_at_top: false,
             navigator: Default::default(),
             preview: None,
             local_preview: None,
@@ -474,14 +472,6 @@ impl View {
             self.aura = false;
         }
         self.data = image;
-        self.open_at_top = self.long_png();
-    }
-    pub fn long_png(&self) -> bool {
-        let (w, h) = self.data.size;
-        self.data.bands.is_some() && h >= 4 * w
-    }
-    pub fn take_open_at_top(&mut self) -> bool {
-        std::mem::take(&mut self.open_at_top)
     }
     pub fn gif_frame(
         &mut self,

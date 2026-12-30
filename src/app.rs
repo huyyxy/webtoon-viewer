@@ -5,6 +5,7 @@ use crate::source::WSI_EXTENSIONS;
 use crate::{
     dicom::{Catalog, GrayFrame, VoiFunction, Window},
     i18n::{Language, LanguagePreference, Text},
+    interaction::{self, DisplayMode, ViewAction},
     render::{self, Camera, GrayGpu, GrayTexture, SlideCanvas},
     source::{Event, Plan, Selection, Ticket, Worker},
     theme::{self, Palette},
@@ -64,6 +65,7 @@ pub struct Viewer {
     ticket: Ticket,
     content: Content,
     camera: Camera,
+    canvas_layer: Option<(Rect, egui::LayerId)>,
     path: Option<PathBuf>,
     error: Option<anyhow::Error>,
     loading: bool,
@@ -106,6 +108,7 @@ impl Viewer {
             ticket: Ticket::default(),
             content: Content::Empty,
             camera: Camera::default(),
+            canvas_layer: None,
             path: None,
             error: None,
             loading: false,
@@ -170,6 +173,7 @@ impl Viewer {
         self.ticket = self.worker.open(path.clone(), mode);
         self.content = Content::Empty;
         self.camera = Camera::default();
+        self.canvas_layer = None;
         self.loading = path.is_some();
         self.path = path;
     }
@@ -398,7 +402,7 @@ impl Viewer {
                         slide.associated =
                             Some((render::texture(ctx, &name, displayed), dimensions));
                         slide.associated_name = Some(name);
-                        self.camera.auto_fit = true;
+                        self.camera = Camera::default();
                     }
                 }
                 Event::Failure(error) if ticket == self.ticket => {
@@ -440,7 +444,7 @@ impl Viewer {
             exam.displayed_index = None;
             exam.inverted = false;
             exam.scroll = 0.0;
-            self.camera.auto_fit = true;
+            self.camera = Camera::default();
         }
         exam.selection = selection;
         exam.index = index;
@@ -476,7 +480,7 @@ impl Viewer {
         slide.associated_name = name.clone();
         slide.requested.clear();
         slide.navigator = Default::default();
-        self.camera.auto_fit = true;
+        self.camera = Camera::default();
         self.ticket = self.worker.plan(name.map_or(Plan::Idle, Plan::Associated));
     }
 
@@ -486,21 +490,26 @@ impl Viewer {
             _ => self.info,
         }
     }
-    fn fit_view(&mut self) {
-        if let Content::Comic(r) = &mut self.content {
-            r.fit();
-        } else {
-            self.camera.auto_fit = true;
+    fn display_mode(&self) -> DisplayMode {
+        match &self.content {
+            Content::Comic(reader) => reader.display_mode(),
+            _ => self.camera.mode(),
         }
     }
-    fn zoom_view(&mut self, ctx: &Context, factor: f64) {
-        if let Content::Comic(r) = &mut self.content {
-            r.zoom(factor as f32, ctx.pixels_per_point());
-        } else {
-            self.camera
-                .scale_for_toolbar(factor, ctx.input(|i| i.content_rect()));
+
+    fn view_action(&mut self, action: ViewAction) {
+        match &mut self.content {
+            Content::Comic(reader) => reader.action(action),
+            Content::Empty => {}
+            _ => self.camera.action(action),
         }
     }
+
+    fn has_slices(&self) -> bool {
+        matches!(&self.content, Content::Exam(exam)
+            if exam.selection.stack(&exam.catalog).frames.len() > 1)
+    }
+
     fn status_details(&self, ui: &mut egui::Ui, p: Palette) {
         let lang = self.language;
         let status_font = FontId::proportional(12.0);
@@ -947,14 +956,11 @@ impl Viewer {
         }
     }
 
-    fn canvas(&mut self, root: &mut egui::Ui, actual_size: bool) {
+    fn canvas(&mut self, root: &mut egui::Ui) {
         let ctx = &root.ctx().clone();
         let lang = self.language;
         let p = self.theme.palette();
         if let Content::Comic(reader) = &mut self.content {
-            if actual_size {
-                reader.actual_size();
-            }
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE.fill(p.canvas_bg))
                 .show(root, |ui| {
@@ -1006,79 +1012,11 @@ impl Viewer {
                     }),
                     Content::Comic(_) | Content::Empty => None,
                 };
-                let long_png = matches!(&self.content, Content::Raster(view) if view.long_png());
-                let line_scroll_speed = ctx.options(|o| o.input_options.line_scroll_speed);
-                let (scroll, pinch, modifiers) = ctx.input(|i| {
-                    (
-                        i.raw
-                            .events
-                            .iter()
-                            .filter_map(|event| {
-                                let egui::Event::MouseWheel {
-                                    unit,
-                                    delta,
-                                    modifiers,
-                                    phase: egui::TouchPhase::Move,
-                                    ..
-                                } = event
-                                else {
-                                    return None;
-                                };
-                                let scale = match unit {
-                                    egui::MouseWheelUnit::Point => 1.0,
-                                    egui::MouseWheelUnit::Line => line_scroll_speed,
-                                    egui::MouseWheelUnit::Page => i.content_rect().height(),
-                                };
-                                let dy = if long_png && modifiers.shift && delta.y == 0. {
-                                    delta.x
-                                } else {
-                                    delta.y
-                                };
-                                Some(dy * scale)
-                            })
-                            .sum::<f32>(),
-                        i.zoom_delta(),
-                        i.modifiers,
-                    )
-                });
-                let on_canvas = response.hovered();
-                let zoom_scroll = (!long_png && !matches!(&self.content, Content::Exam(_)))
-                    || modifiers.shift
-                    || modifiers.command;
+                self.canvas_layer = Some((rect, ui.layer_id()));
+                let slices = self.has_slices();
+                let raster = matches!(self.content, Content::Raster(_));
                 if let Some(size) = size {
-                    // Only the initial view uses reading width. Preserve a
-                    // user zoom during loading and keep F as the full overview.
-                    if let Content::Raster(view) = &mut self.content
-                        && view.take_open_at_top()
-                        && self.camera.auto_fit
-                    {
-                        self.camera.fit_width_at_top(rect, size);
-                    } else if self.camera.auto_fit {
-                        self.camera.fit(rect, size);
-                    }
-                    if actual_size {
-                        self.camera.actual_size(ctx.pixels_per_point(), rect, size);
-                    }
-                    if response.double_clicked() {
-                        self.camera.fit(rect, size);
-                    }
-                    if response.dragged_by(egui::PointerButton::Primary)
-                        || response.dragged_by(egui::PointerButton::Middle)
-                    {
-                        self.camera.translate(response.drag_delta(), size, rect);
-                    }
-                    if long_png && on_canvas && !zoom_scroll && pinch == 1.0 && scroll != 0.0 {
-                        self.camera.scroll_vertical(scroll, rect, size[1]);
-                    }
-                    if on_canvas && (pinch != 1.0 || (scroll != 0.0 && zoom_scroll)) {
-                        let anchor = response.hover_pos().unwrap_or(rect.center());
-                        let factor = if pinch != 1.0 {
-                            f64::from(pinch)
-                        } else {
-                            (f64::from(scroll) / 140.0).clamp(-1.2, 1.2).exp()
-                        };
-                        self.camera.zoom(factor, anchor, rect, size);
-                    }
+                    self.camera.interact(&response, size, raster, slices);
                 }
                 match &mut self.content {
                     Content::Raster(view) => {
@@ -1131,31 +1069,13 @@ impl Viewer {
                         }
                     }
                     Content::Exam(exam) => {
-                        if on_canvas && !zoom_scroll && pinch == 1.0 && scroll != 0.0 {
-                            if exam.scroll * scroll < 0.0 {
-                                exam.scroll = 0.0;
-                            }
-                            exam.scroll += scroll;
-                            if exam.scroll.abs() >= 18.0 {
-                                step = -(exam.scroll / 35.0).abs().clamp(1.0, 6.0).floor() as i32
-                                    * exam.scroll.signum() as i32;
-                                exam.scroll = 0.0;
-                            }
+                        if slices && response.hovered() {
+                            step = interaction::slice_step(ctx, &mut exam.scroll, rect.height());
                         }
                         if let (Some([w, h]), Some(frame), Some(texture), Some(window)) =
                             (size, &exam.frame, &exam.texture, &mut exam.window)
                         {
-                            if response.dragged_by(egui::PointerButton::Secondary) {
-                                if window.function == VoiFunction::Lookup {
-                                    *window = frame.default_window;
-                                    window.function = VoiFunction::LinearExact;
-                                }
-                                let delta = response.drag_delta();
-                                let rate = (window.width * 0.005).clamp(0.05, 1000.0);
-                                window.width = (window.width + delta.x * rate).clamp(1.0, f32::MAX);
-                                window.center =
-                                    (window.center - delta.y * rate).clamp(-f32::MAX, f32::MAX);
-                            }
+                            interaction::adjust_window(&response, window, frame.default_window);
                             let image = self.camera.project(rect, [0.0, 0.0, w, h]);
                             self.gpu.paint(
                                 &painter,
@@ -1185,11 +1105,13 @@ impl Viewer {
 
 impl eframe::App for Viewer {
     fn raw_input_hook(&mut self, ctx: &Context, input: &mut egui::RawInput) {
-        if self.picker.is_none()
-            && self.unlock.is_none()
-            && let Content::Comic(reader) = &mut self.content
-        {
+        if self.picker.is_some() || self.unlock.is_some() {
+            return;
+        }
+        if let Content::Comic(reader) = &mut self.content {
             reader.route_wheel(ctx, input);
+        } else if let Some((rect, layer)) = self.canvas_layer {
+            interaction::route_zoom(ctx, input, rect, layer);
         }
     }
     fn on_exit(&mut self) {
@@ -1259,36 +1181,46 @@ impl eframe::App for Viewer {
             }
             return;
         }
-        if self.picker.is_none() && !ctx.egui_wants_keyboard_input() {
-            let (open, folder, fit, next, previous) = ctx.input(|i| {
+        if self.picker.is_none()
+            && !ctx.egui_wants_keyboard_input()
+            && !egui::Popup::is_any_open(ctx)
+        {
+            let (open, folder, info, exit_fullscreen, action) = ctx.input(|i| {
                 (
                     i.key_pressed(Key::O) && i.modifiers.command,
                     i.modifiers.shift,
-                    i.key_pressed(Key::F),
-                    i.key_pressed(Key::PageDown) || i.key_pressed(Key::ArrowDown),
-                    i.key_pressed(Key::PageUp) || i.key_pressed(Key::ArrowUp),
+                    i.key_pressed(Key::I) && i.modifiers.is_none(),
+                    i.key_pressed(Key::Escape) && i.viewport().fullscreen.unwrap_or(false),
+                    interaction::shortcut(i),
                 )
             });
             if open {
                 self.open_dialog(folder);
             }
-            if ctx.input(|i| i.key_pressed(Key::I) && i.modifiers.is_none()) {
+            if info {
                 self.toggle_info();
             }
-            if fit {
-                self.fit_view();
+            if exit_fullscreen {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
             }
-            if next {
-                self.step(1);
-            }
-            if previous {
-                self.step(-1);
+            if let Some(action) = action {
+                if self.has_slices()
+                    && let Some(step) = interaction::slice_key_step(action)
+                {
+                    self.step(step);
+                } else {
+                    self.view_action(action);
+                }
             }
         }
         self.toolbar(root);
-        let actual_size = self.status(root);
+        let previous = self.display_mode();
+        self.status(root);
         self.sidebar(root);
-        self.canvas(root, actual_size);
+        self.canvas(root);
+        if previous != self.display_mode() {
+            ctx.request_repaint();
+        }
         if let Some(picker) = &mut self.picker {
             match picker.show(ctx, self.language) {
                 theme::PickerAction::Open => {}

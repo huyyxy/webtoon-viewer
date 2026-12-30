@@ -4,7 +4,7 @@ use crate::{
     wsi::{self, Info, Tile},
 };
 use eframe::{
-    egui::{self, Color32, Pos2, Rect, Vec2, pos2, vec2},
+    egui::{self, Color32, Pos2, Rect, pos2},
     egui_wgpu, wgpu,
 };
 use image::RgbaImage;
@@ -14,122 +14,8 @@ use wgpu::util::DeviceExt;
 const TILE_TEXTURE_BUDGET: usize = 128 * 1024 * 1024;
 const MAX_VIEW_TILES: usize = 96;
 
-pub struct Camera {
-    center: [f64; 2],
-    scale: f64,
-    pub auto_fit: bool,
-}
-
-impl Default for Camera {
-    fn default() -> Self {
-        Self {
-            center: [0.0; 2],
-            scale: 1.0,
-            auto_fit: true,
-        }
-    }
-}
-
-impl Camera {
-    pub fn fit(&mut self, rect: Rect, size: [f64; 2]) {
-        self.center = [size[0] * 0.5, size[1] * 0.5];
-        self.scale = (f64::from(rect.width()) / size[0])
-            .min(f64::from(rect.height()) / size[1])
-            .max(1e-9)
-            * 0.96;
-        self.auto_fit = true;
-    }
-
-    pub fn actual_size(&mut self, pixels_per_point: f32, rect: Rect, size: [f64; 2]) {
-        self.scale = 1.0 / f64::from(pixels_per_point);
-        self.clamp(size, rect);
-        self.auto_fit = false;
-    }
-
-    pub fn fit_width_at_top(&mut self, rect: Rect, [w, h]: [f64; 2]) {
-        self.scale = (f64::from(rect.width()) / w).min(48.);
-        self.center = [
-            w * 0.5,
-            (f64::from(rect.height()) / self.scale).min(h) * 0.5,
-        ];
-        self.auto_fit = false;
-    }
-
-    pub fn scroll_vertical(&mut self, delta: f32, rect: Rect, height: f64) {
-        let half = f64::from(rect.height()) * 0.5 / self.scale;
-        if height > 2. * half {
-            self.center[1] =
-                (self.center[1] - f64::from(delta) / self.scale).clamp(half, height - half);
-            self.auto_fit = false;
-        }
-    }
-
-    pub fn scale_for_toolbar(&mut self, factor: f64, rect: Rect) {
-        if rect.is_positive() {
-            self.scale = (self.scale * factor).clamp(1e-9, self.scale.max(48.0));
-            self.auto_fit = false;
-        }
-    }
-
-    pub fn pixel_scale(&self) -> f64 {
-        self.scale
-    }
-
-    pub fn translate(&mut self, delta: Vec2, size: [f64; 2], rect: Rect) {
-        self.center[0] -= f64::from(delta.x) / self.scale;
-        self.center[1] -= f64::from(delta.y) / self.scale;
-        self.clamp(size, rect);
-        self.auto_fit = false;
-    }
-
-    pub fn zoom(&mut self, factor: f64, anchor: Pos2, rect: Rect, size: [f64; 2]) {
-        let offset = anchor - rect.center();
-        let old = self.scale;
-        let minimum =
-            (f64::from(rect.width()) / size[0]).min(f64::from(rect.height()) / size[1]) * 0.20;
-        self.scale = (self.scale * factor).clamp(minimum.max(1e-9), 48.0_f64.max(minimum));
-        let diff = 1.0 / old - 1.0 / self.scale;
-        self.center[0] += f64::from(offset.x) * diff;
-        self.center[1] += f64::from(offset.y) * diff;
-        self.clamp(size, rect);
-        self.auto_fit = false;
-    }
-
-    fn clamp(&mut self, size: [f64; 2], rect: Rect) {
-        for (i, viewport) in [rect.width(), rect.height()].into_iter().enumerate() {
-            let allowance = f64::from(viewport) * 0.30 / self.scale;
-            self.center[i] = self.center[i].clamp(-allowance, size[i] + allowance);
-        }
-    }
-
-    pub fn project(&self, rect: Rect, image: [f64; 4]) -> Rect {
-        let center = rect.center();
-        let point = |x: f64, y: f64| {
-            center
-                + vec2(
-                    ((x - self.center[0]) * self.scale) as f32,
-                    ((y - self.center[1]) * self.scale) as f32,
-                )
-        };
-        Rect::from_min_max(point(image[0], image[1]), point(image[2], image[3]))
-    }
-
-    pub fn center_on(&mut self, point: [f64; 2], size: [f64; 2]) {
-        self.center = [point[0].clamp(0., size[0]), point[1].clamp(0., size[1])];
-        self.auto_fit = false;
-    }
-
-    pub fn visible(&self, rect: Rect) -> [f64; 4] {
-        let w = f64::from(rect.width()) * 0.5 / self.scale;
-        let h = f64::from(rect.height()) * 0.5 / self.scale;
-        [
-            self.center[0] - w,
-            self.center[1] - h,
-            self.center[0] + w,
-            self.center[1] + h,
-        ]
-    }
-}
+mod camera;
+pub use camera::Camera;
 
 #[derive(Default)]
 pub struct SlideCanvas {
@@ -222,7 +108,7 @@ impl SlideCanvas {
         if let Some(preview) = &self.preview {
             paint_texture(&painter, preview, area);
         }
-        let desired = 1.0 / (camera.scale * f64::from(scale_factor));
+        let desired = 1.0 / (camera.pixel_scale() * f64::from(scale_factor));
         let mut level = info
             .levels
             .iter()
@@ -567,44 +453,5 @@ impl egui_wgpu::CallbackTrait for GrayCallback {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.bind, &[]);
         pass.draw(0..3, 0..1);
-    }
-}
-
-#[cfg(test)]
-mod camera_tests {
-    use super::*;
-    #[test]
-    fn long_image_opens_at_top_and_stops_scrolling_at_both_ends() {
-        let rect = Rect::from_min_size(pos2(10., 20.), vec2(961., 750.));
-        let size = [1200., 91980.];
-        let mut cam = Camera::default();
-        cam.fit_width_at_top(rect, size);
-        let image = cam.project(rect, [0., 0., size[0], size[1]]);
-        assert_eq!(image.min, rect.min);
-        assert_eq!(image.width(), rect.width());
-        cam.scroll_vertical(-500., rect, size[1]);
-        assert!((cam.visible(rect)[1] * cam.pixel_scale() - 500.).abs() < 0.001);
-        cam.scroll_vertical(-100000., rect, size[1]);
-        assert!((cam.visible(rect)[3] - size[1]).abs() < 0.001);
-        cam.scroll_vertical(100000., rect, size[1]);
-        assert!(cam.visible(rect)[1].abs() < 0.001);
-        cam.fit(rect, size);
-        assert!(cam.visible(rect)[1] < 0. && cam.visible(rect)[3] > size[1]);
-    }
-    #[test]
-    fn native_scale_preserves_center_and_pixel_aspect() {
-        let rect = Rect::from_min_size(Pos2::ZERO, vec2(600., 400.));
-        for dpi in [1., 1.5, 2.] {
-            let mut cam = Camera::default();
-            cam.fit(rect, [1000., 1500.]);
-            cam.translate(vec2(25., 35.), [1000., 1500.], rect);
-            let center = cam.center;
-            cam.actual_size(dpi, rect, [1000., 1500.]);
-            let projected = cam.project(rect, [100., 100., 110., 115.]);
-            assert!((projected.width() * dpi - 10.).abs() < 0.001);
-            assert!((projected.height() * dpi - 15.).abs() < 0.001);
-            assert_eq!(cam.center, center);
-            assert!(!cam.auto_fit);
-        }
     }
 }

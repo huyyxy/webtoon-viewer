@@ -1,11 +1,54 @@
 use super::*;
-use crate::theme::ToolbarIcon;
+use crate::{interaction::DISPLAY_MODES, theme::ToolbarIcon};
 use std::path::Path;
 
 fn file_name(path: &Path) -> std::borrow::Cow<'_, str> {
     path.file_name()
         .unwrap_or(path.as_os_str())
         .to_string_lossy()
+}
+
+fn mode_label(lang: Language, mode: DisplayMode) -> &'static str {
+    match mode {
+        DisplayMode::Auto => lang.ui_text("自动", "Auto"),
+        DisplayMode::Fit => lang.ui_text("适应窗口", "Fit to Window"),
+        DisplayMode::Width => lang.ui_text("适应宽度", "Fit to Width"),
+        DisplayMode::Height => lang.ui_text("适应高度", "Fit to Height"),
+        DisplayMode::Actual => lang.ui_text("原始大小", "Actual Size"),
+        DisplayMode::Custom => lang.ui_text("自定义", "Custom"),
+    }
+}
+
+fn display_controls(
+    ui: &mut egui::Ui,
+    p: Palette,
+    lang: Language,
+    current: DisplayMode,
+) -> Option<DisplayMode> {
+    let mut action = None;
+    let width = (ui.available_width() - 300.).clamp(92., 160.);
+    let label = mode_label(lang, current);
+    let menu = theme::dropdown_button(ui, p, label, Some(width)).on_hover_text(format!(
+        "{}  ·  {label}",
+        lang.ui_text("显示模式", "Display mode")
+    ));
+    egui::Popup::menu(&menu).show(|ui| {
+        ui.set_min_width(210.);
+        for (mode, key) in DISPLAY_MODES {
+            let name = mode_label(lang, mode);
+            let label = if mode == DisplayMode::Actual {
+                format!("{name} (1:1)")
+            } else {
+                name.to_owned()
+            };
+            let button = egui::Button::selectable(current == mode, label).shortcut_text(key.name());
+            if ui.add(button).clicked() {
+                action = Some(mode);
+                ui.close();
+            }
+        }
+    });
+    action
 }
 
 impl Viewer {
@@ -183,7 +226,7 @@ impl Viewer {
         }
     }
 
-    fn zoom_controls(&mut self, ui: &mut egui::Ui, p: Palette) -> bool {
+    fn zoom_controls(&mut self, ui: &mut egui::Ui, p: Palette) {
         let lang = self.language;
         let dpi = ui.ctx().pixels_per_point();
         let scale = match &self.content {
@@ -202,7 +245,7 @@ impl Viewer {
             .on_hover_text(lang.ui_text("放大", "Zoom in"))
             .clicked()
         {
-            self.zoom_view(ui.ctx(), 1.25);
+            self.view_action(ViewAction::Zoom(1.25));
         }
         let value = scale.map_or_else(|| "—".into(), |s| format!("{:.1}%", s * 100.));
         ui.add_sized(
@@ -213,30 +256,21 @@ impl Viewer {
             .on_hover_text(lang.ui_text("缩小", "Zoom out"))
             .clicked()
         {
-            self.zoom_view(ui.ctx(), 0.8);
+            self.view_action(ViewAction::Zoom(0.8));
         }
         theme::toolbar_divider(ui, p);
-        let actual = theme::toolbar_button(ui, p, "1:1", false, scale.is_some())
-            .on_hover_text(lang.ui_text("原始大小", "Actual Size"))
-            .clicked();
-        if theme::icon_button(
-            ui,
-            ToolbarIcon::Fit,
-            lang.ui_text("适应窗口", "Fit to Window"),
-            p,
-            false,
-        )
-        .on_hover_text("F")
-        .clicked()
+        if let Some(mode) = ui
+            .add_enabled_ui(scale.is_some(), |ui| {
+                display_controls(ui, p, lang, self.display_mode())
+            })
+            .inner
         {
-            self.fit_view();
+            self.view_action(ViewAction::Mode(mode));
         }
-        actual
     }
 
-    pub(super) fn status(&mut self, root: &mut egui::Ui) -> bool {
+    pub(super) fn status(&mut self, root: &mut egui::Ui) {
         let p = self.theme.bar_palette();
-        let mut actual = false;
         egui::Panel::bottom("status")
             .exact_size(if matches!(self.content, Content::Empty) {
                 28.
@@ -255,9 +289,10 @@ impl Viewer {
                                 .color(p.text_muted),
                         );
                     } else {
-                        actual = self.zoom_controls(ui, p);
+                        self.zoom_controls(ui, p);
                     }
                     ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
+                        ui.shrink_clip_rect(ui.max_rect());
                         if let Content::Comic(reader) = &mut self.content
                             && let Some(index) = reader.controls(ui, self.language, p)
                         {
@@ -279,7 +314,6 @@ impl Viewer {
                     });
                 });
             });
-        actual
     }
 
     pub(super) fn welcome(&mut self, ui: &mut egui::Ui, p: Palette) {
@@ -510,4 +544,74 @@ fn welcome_recent_row(
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(tooltip)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn display_menu_preserves_shortcuts_without_duplicate_buttons() {
+        let click = |pos| {
+            [true, false].map(|pressed| egui::Event::PointerButton {
+                pos,
+                pressed,
+                button: egui::PointerButton::Primary,
+                modifiers: egui::Modifiers::NONE,
+            })
+        };
+        let find = |output: &egui::FullOutput, text: &str| {
+            output.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == text => {
+                    Some(t.visual_bounding_rect().center())
+                }
+                _ => None,
+            })
+        };
+        for width in [480., 720.] {
+            let ctx = Context::default();
+            let p = theme::NIGHT_PALETTE;
+            let render = |events| {
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 500.))),
+                    events,
+                    ..Default::default()
+                };
+                let mut selected = None;
+                let output = ctx.run_ui(input, |root| {
+                    egui::Panel::bottom("status")
+                        .exact_size(38.)
+                        .frame(theme::status_frame(p))
+                        .show(root, |ui| {
+                            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                                ui.spacing_mut().item_spacing.x = 4.;
+                                ui.add_space(148.); // Zoom out, percentage and zoom in.
+                                selected =
+                                    display_controls(ui, p, Language::English, DisplayMode::Custom);
+                                assert!(ui.available_width() >= 200., "chapter controls");
+                            });
+                        });
+                });
+                (output, selected)
+            };
+            for (mode, key) in DISPLAY_MODES {
+                let (bar, _) = render(vec![egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }]);
+                assert_eq!(
+                    ctx.input(crate::interaction::shortcut),
+                    Some(ViewAction::Mode(mode))
+                );
+                assert!(find(&bar, "1:1").is_none());
+                render(click(find(&bar, "Custom").unwrap()).into());
+                let (menu, _) = render(vec![]);
+                let item = find(&menu, key.name()).expect("menu shortcut");
+                assert_eq!(render(click(item).into()).1, Some(mode));
+            }
+        }
+    }
 }

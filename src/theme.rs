@@ -476,7 +476,6 @@ pub fn dropdown_button(ui: &mut Ui, p: Palette, label: &str, fixed_width: Option
 #[derive(Clone, Copy)]
 pub enum ToolbarIcon {
     Panel,
-    Fit,
     Previous,
     Next,
     Globe,
@@ -556,18 +555,6 @@ pub fn draw_icon(
                 [c + vec2(2., -6.) * scale, c + vec2(2., 6.) * scale],
                 stroke,
             );
-        }
-        ToolbarIcon::Fit => {
-            for (x, y) in [(-1., -1.), (1., -1.), (-1., 1.), (1., 1.)] {
-                painter.add(egui::Shape::line(
-                    vec![
-                        c + vec2(x * 3., y * 5.) * scale,
-                        c + vec2(x * 7., y * 5.) * scale,
-                        c + vec2(x * 7., y) * scale,
-                    ],
-                    stroke,
-                ));
-            }
         }
         ToolbarIcon::Previous | ToolbarIcon::Next => {
             let sign = if matches!(icon, ToolbarIcon::Next) {

@@ -275,8 +275,9 @@ impl Canvas {
         let texture = mask.unwrap_or(&self.texture);
         let scale = camera.pixel_scale() * f64::from(p.ctx().pixels_per_point());
         let preview_scale = texture.size().into_iter().max().unwrap() as f64 / f64::from(w.max(h));
-        let zoomed = !(camera.auto_fit && self.budget.low)
-            && scale > preview_scale * (if camera.auto_fit { 1.15 } else { 1.02 });
+        let overview = camera.is_overview([w.into(), h.into()]);
+        let zoomed = !(overview && self.budget.low)
+            && scale > preview_scale * (if overview { 1.15 } else { 1.02 });
         let want_tiles = zoomed || style.mode != Mode::Original;
         if data.original.is_none() && data.bands.is_none() {
             paint_texture(p, texture, area);

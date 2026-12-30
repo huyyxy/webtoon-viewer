@@ -8,7 +8,7 @@ use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, vec2};
 mod strip;
 
 pub(crate) fn is_long([w, h]: [f64; 2]) -> bool {
-    w.max(h) >= 4.0 * w.min(h)
+    w.max(h) >= 3.0 * w.min(h)
 }
 
 #[derive(Default)]

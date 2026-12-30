@@ -1,4 +1,5 @@
-use eframe::egui::{self, Event, PointerButton, Vec2};
+use crate::interaction::wheel_points;
+use eframe::egui::{self, Event, Vec2};
 use std::time::{Duration, Instant};
 
 // winit delivers Windows touchpad scrolls as wheel deltas without contact
@@ -40,17 +41,6 @@ impl Navigation {
         }
     }
 
-    fn side_button(&mut self, button: PointerButton, pressed: bool) {
-        if pressed {
-            self.step = match button {
-                PointerButton::Extra1 => Some(-1),
-                PointerButton::Extra2 => Some(1),
-                _ => return,
-            };
-            self.blocked = self.last.is_some();
-        }
-    }
-
     pub fn route(
         &mut self,
         ctx: &egui::Context,
@@ -74,12 +64,6 @@ impl Navigation {
             match event {
                 Event::PointerMoved(p) => pos = Some(*p),
                 Event::PointerGone => pos = None,
-                Event::PointerButton {
-                    pos: p,
-                    button,
-                    pressed,
-                    ..
-                } if on_canvas(Some(*p)) => self.side_button(*button, *pressed),
                 Event::MouseWheel {
                     delta,
                     unit,
@@ -88,11 +72,7 @@ impl Navigation {
                 } => {
                     let eligible = fits && on_canvas(pos) && modifiers.is_none();
                     self.settle(now, eligible, reversed_scroll);
-                    let scale = match unit {
-                        egui::MouseWheelUnit::Line => line,
-                        egui::MouseWheelUnit::Page => rect.width(),
-                        egui::MouseWheelUnit::Point => 1.,
-                    };
+                    let scale = wheel_points(*unit, line, rect.width());
                     self.wheel(now, *delta * scale, eligible);
                 }
                 Event::Zoom(_) | Event::WindowFocused(false) => {
@@ -169,17 +149,6 @@ mod tests {
             input.wheel(now, delta, eligible);
             input.wheel(now, egui::vec2(100., 0.), true);
             input.settle(now + SETTLE, true, || false);
-            assert_eq!(input.take_step(), None);
-        }
-    }
-
-    #[test]
-    fn side_buttons_step_once_per_press() {
-        let mut input = Navigation::default();
-        for (button, step) in [(PointerButton::Extra1, -1), (PointerButton::Extra2, 1)] {
-            input.side_button(button, true);
-            assert_eq!(input.take_step(), Some(step));
-            input.side_button(button, false);
             assert_eq!(input.take_step(), None);
         }
     }

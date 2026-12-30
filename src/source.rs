@@ -35,7 +35,7 @@ pub enum Plan {
     RasterDetail(raster::Key),
     RasterTiles(raster::TileRequest),
     Chapter(PathBuf, Option<String>),
-    Bands(Vec<(comic::Band, PathBuf, [u32; 2])>),
+    Bands(Vec<(comic::Band, PathBuf, [u32; 2])>, u32),
     Tiles(Vec<wsi::Tile>),
     Frame {
         selection: Selection,
@@ -350,12 +350,19 @@ fn run(inbox: &Inbox, tx: &mpsc::SyncSender<(Ticket, Event)>, ctx: &egui::Contex
                     Err(e) => send(Event::Failure(e), true),
                 }
             }
-            (_, Some(Plan::Bands(bands))) => {
+            (_, Some(Plan::Bands(bands, limit))) => {
                 for (key, path, size) in bands {
                     if cancelled(true) {
                         break;
                     }
-                    send(Event::Band(key, decoder.band(&path, size, key.index)), true);
+                    let image = decoder.band(&path, size, key.index).map(|img| {
+                        if img.width() <= limit {
+                            return img;
+                        }
+                        let height = (img.height() * limit).div_ceil(img.width());
+                        image::imageops::thumbnail(&img, limit, height)
+                    });
+                    send(Event::Band(key, image), true);
                 }
             }
             (Some(Document::Slide(slide)), Some(Plan::Tiles(tiles))) => {
@@ -703,10 +710,18 @@ mod worker_tests {
             index: 2,
         };
         let first = comic::Band { index: 0, ..band };
+        // Request an overview, then the same band at full resolution.
+        let preview = worker.plan(Plan::Bands(vec![(first, page.path.clone(), page.size)], 1));
+        let Event::Band(key, result) = receive(preview)? else {
+            panic!("expected overview thumbnail");
+        };
+        assert_eq!(key, first);
+        assert_eq!(result?.dimensions(), (1, 1));
         let ticket = worker.plan(Plan::Bands(
             [band, first]
                 .map(|key| (key, page.path.clone(), page.size))
                 .into(),
+            2048,
         ));
         for (expected, height) in [(band, 1), (first, 2)] {
             let Event::Band(key, result) = receive(ticket)? else {

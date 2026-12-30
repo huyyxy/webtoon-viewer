@@ -7,6 +7,7 @@ mod app;
 mod comic;
 mod dicom;
 mod i18n;
+mod interaction;
 mod navigator;
 mod picture;
 mod raster;

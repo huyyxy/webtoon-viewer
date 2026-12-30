@@ -41,7 +41,6 @@ fn cached_png_prioritizes_visible_tiles_then_reads_ahead_and_releases_rows() -> 
         detail: None,
         bands: Some(bands),
     });
-    assert!(view.take_open_at_top() && !view.take_open_at_top());
     let mut camera = Camera::default();
     let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(64., 128.));
     camera.actual_size(1., rect, view.size());
@@ -117,7 +116,7 @@ fn long_png_renders_source_tiles() -> Result<()> {
     ] {
         let mut camera = Camera::default();
         camera.actual_size(ctx.pixels_per_point(), rect, view.size());
-        camera.scale_for_toolbar(zoom, rect);
+        camera.zoom(zoom, rect.center(), rect, view.size());
         camera.center_on([x.into(), y.into()], view.size());
         view.navigator.update(camera.visible(rect));
         let mut batches = 0;

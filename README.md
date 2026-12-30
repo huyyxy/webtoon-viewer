@@ -76,15 +76,23 @@ The bottom bar shows your reading position on the left and zoom controls on the 
 
 Open the palette icon in the upper-right toolbar to choose from 14 appearance themes, including Daylight and Night, six Dopamine colors, and six Tibetan palettes. Select a card and click **Apply theme** to save the choice for the next launch. The Tibetan palettes use a sandy texture on the toolbar and status bar, with a subtler grain behind the artwork.
 
-| Action | In the comic reader |
+These controls work on both macOS and Windows. Scrolling over the canvas moves only the parts of the image that extend beyond the viewport. It stops at the edges and keeps fully visible images centered.
+
+| Action | Result |
 | --- | --- |
-| Notched mouse wheel | Scroll up or down to read. Hold Shift while scrolling to zoom around the pointer. |
-| Trackpad or precision wheel | Swipe with two fingers or use smooth scrolling to read. Pinch to zoom, or hold Shift while scrolling a precision wheel. |
-| macOS or Windows trackpad | In the reading area, swipe left with two fingers for the next chapter or right for the previous one. When the page is wider than the viewport, swipe horizontally to pan. |
-| Windows mouse | Use the forward side button for the next chapter and the back side button for the previous one. When zoomed in past the viewport width, drag with the left button to pan. |
-| Fit to Window / F | Fit the strip to the reading area's width. |
-| 1:1 (Actual Size) / − / + | Use the native width of the page at the top of the viewport as 100%, or zoom the entire chapter in steps. Scrollbars give access to areas outside the viewport. |
-| Upper-right info panel / I | Show the current page's filename, position in the chapter and source dimensions. |
+| Mouse wheel or two-finger scroll | Scroll to read. Pan horizontally or diagonally with two fingers when zoomed in. |
+| Left or middle drag | Pan the image. |
+| Pinch or Shift + wheel | Zoom around the pointer. You can also hold ⌘ on macOS or Ctrl on Windows while scrolling. |
+| Double-click | View the clicked detail at 1:1. Double-click again to restore the previous zoom and position. |
+| Arrow keys | Move in small steps. |
+| Space / Shift + Space or Page Down / Page Up | Read forward / back with a 10% overlap between screens. |
+| Home / End | Go to the beginning / end of the current image or chapter. |
+| + / −, I | Zoom in / out, toggle the info panel. |
+| Esc | Dismiss a popup or leave full screen. |
+
+Use the **display mode** menu in the bottom bar to choose Auto (0), Fit to Window (F), Fit to Width (W), Fit to Height (H) or Actual Size (1). Manual zoom shows Custom. Auto centers ordinary images and fits the entire image. If the longer side is at least three times the shorter side, tall images open at the top fitted to the width, and wide images open at the left fitted to the height. Whole slides and DICOM start with a full overview.
+
+Folders and archives such as CBZ use the entire chapter as a continuous strip. Auto applies the single-image rules to the combined aspect ratio after aligning all pages to a common width. Fit to Window shows the full chapter. Fit to Width and Fit to Height match the corresponding dimension of the whole strip to the reading area. Actual Size preserves each page’s native pixel dimensions and centers narrower pages. Selecting a page from a chapter overview switches to Fit to Width and jumps to that page. In a multi-chapter book, swipe left for the next chapter or right for the previous one, or use the mouse forward and back buttons. If the page is wider than the viewport, horizontal swipes only pan.
 
 **Quit or close the window** to resume on the next launch without arguments. The bookmark identifies the chapter, filename and relative position within that page. **Open → Close** returns to the start screen and disables automatic reopening. Under **Continue reading**, select one of your three most recently read comics to return to its bookmark. Progress is stored in the local application data directory, so read-only comic folders work too.
 
@@ -92,15 +100,15 @@ Open the palette icon in the upper-right toolbar to choose from 14 appearance th
 
 | Input | Controls and coverage |
 | --- | --- |
-| Individual raster images | Scroll to zoom, drag to pan and hover to inspect pixels. PNG supports binary, class and instance masks. Grayscale and indexed PNGs retain the original sample IDs. Aura RGB instance IDs use `R × 256 + G`, with `B` as the class. |
-| TIFF and whole-slide images | Open the slide entry file and keep MRXS, VMS or VMU companion files in their relative locations. Tiles load on demand. Scroll to zoom, drag to pan or click the overview to navigate. |
-| Grayscale DICOM | Open a file or a study folder. Select a series, phase or echo in the sidebar. Scroll through slices and right-drag to adjust window and level. |
+| Individual raster images | Hover to inspect pixels. PNG supports binary, class and instance masks. Grayscale and indexed PNGs retain the original sample IDs. Aura RGB instance IDs use `R × 256 + G`, with `B` as the class. |
+| TIFF and whole-slide images | Open the slide entry file and keep MRXS, VMS or VMU companion files in their relative locations. Tiles load on demand. Pan, zoom or click the overview to navigate. |
+| Grayscale DICOM | Open a file or a study folder. Select a series, phase or echo in the sidebar. Use the wheel, two-finger scroll, Up/Down or Page Up/Down to step through a stack. Scrolling pans single frames. Right-drag to adjust window and level. |
 
-In these viewing modes, double-click the canvas or press **F** to fit the image. For individual images over 16,777,216 pixels, the viewer prepares a window-sized preview first. Non-interlaced PNGs and many WebP images appear in strips. Zoom in or move the pointer over the image and pause to request original detail and inspect exact pixels. The viewer automatically reduces preview resolution and cache sizes on lower-spec computers. Previews are cached only in memory.
+For individual images over 16,777,216 pixels, the viewer prepares a window-sized preview first. Non-interlaced PNGs and many WebP images appear in strips. Zoom in or move the pointer over the image and pause to request original detail and inspect exact pixels. The viewer automatically reduces preview resolution and cache sizes on lower-spec computers. Previews are cached only in memory.
 
-**Open long PNGs directly without splitting them.** Standalone non-interlaced 8-bit RGB and RGBA PNGs beyond the usual 67,108,864-pixel or 256 MiB decode budget use a temporary file for full-resolution viewing, up to 268,435,456 pixels. When the image is at least four times as tall as it is wide, it opens at the top, fitted to the window width. Scroll to read, Shift-scroll or pinch to zoom, and press **F** for the full overview.
+**Open long PNGs directly without splitting them.** Standalone non-interlaced 8-bit RGB and RGBA PNGs beyond the usual 67,108,864-pixel or 256 MiB decode budget use a temporary file for full-resolution viewing, up to 268,435,456 pixels. Press **F** to see the full image or **W** to fit its width.
 
-When the longer side of a single image is at least four times the shorter side and only part of the image is visible, the sidebar switches to the **Long image navigator**. Click or drag the progress bar to jump, drag the yellow frame in the nearby preview to fine-tune the view, or use **Previous screen** and **Next screen** to move one screen at a time. For horizontal images, the bar runs below the preview.
+When the longer side of a single image is at least three times the shorter side and only part of the image is visible, the sidebar switches to the **Long image navigator**. Click or drag the progress bar to jump, drag the yellow frame in the nearby preview to fine-tune the view, or use **Previous screen** and **Next screen** to move one screen at a time. For horizontal images, the bar runs below the preview.
 
 The temporary file uses 3 or 4 bytes per pixel and is released on close or when switching images. If temporary storage runs out, the status bar shows **Preview** and the overview remains available. Masks and other single-image formats retain the usual decode limits. See [format coverage](docs/compatibility.md) for details.
 

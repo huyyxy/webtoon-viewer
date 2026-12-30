@@ -238,7 +238,11 @@ impl View {
                 {
                     self.jump(
                         camera,
-                        self.progress() + dir * self.extent[self.axis] / self.travel(),
+                        self.progress()
+                            + dir
+                                * f64::from(crate::interaction::PAGE_FRACTION)
+                                * self.extent[self.axis]
+                                / self.travel(),
                     );
                 }
             }
@@ -314,9 +318,9 @@ mod tests {
 
     #[test]
     fn switching_and_jumping_respect_both_axes() {
-        assert!(!is_long([800., 3199.]));
-        assert!(is_long([800., 3200.]));
-        assert!(is_long([3200., 800.]));
+        assert!(!is_long([800., 2399.]));
+        assert!(is_long([800., 2400.]));
+        assert!(is_long([2400., 800.]));
         for a in 0..2 {
             let mut size = [1200.; 2];
             size[a] = 91980.;

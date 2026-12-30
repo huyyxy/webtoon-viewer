@@ -1,6 +1,7 @@
 use super::{Band, Book, Bookmark, Page, animation, band_height};
 use crate::{
     i18n::Language,
+    interaction::{DisplayMode, PAGE_FRACTION, ViewAction, route_zoom},
     render,
     source::{Plan, Ticket, Worker},
     theme::{self, Palette, ToolbarIcon},
@@ -11,6 +12,38 @@ use std::collections::{HashMap, HashSet};
 const PREFETCH_BYTES: usize = 64 * 1024 * 1024;
 const BANDS_PER_REQUEST: usize = 4;
 
+#[derive(Clone, Copy, Default)]
+struct Sizing {
+    mode: DisplayMode,
+    // Actual size and zooms starting there preserve each page's native width.
+    native: bool,
+    custom_px: f32,
+}
+
+impl Sizing {
+    fn width(self, aspect: f64, native_width: f32, rect: Rect, dpi: f32) -> f32 {
+        let fit_height = (f64::from(rect.height()) / aspect) as f32;
+        match self.mode.resolve([1., aspect]) {
+            DisplayMode::Width => rect.width(),
+            DisplayMode::Fit => {
+                rect.width().min(fit_height) * crate::interaction::FIT_FRACTION as f32
+            }
+            DisplayMode::Height => fit_height,
+            DisplayMode::Actual => native_width / dpi,
+            DisplayMode::Custom => self.custom_px / dpi,
+            DisplayMode::Auto => unreachable!(),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct SavedView {
+    sizing: Sizing,
+    anchor: (usize, f32),
+    offset_x: f32,
+    reading_position: Option<(usize, f32)>,
+}
+
 pub struct Reader {
     pub book: Book,
     pub chapter: usize,
@@ -19,12 +52,18 @@ pub struct Reader {
     jump: Option<usize>,
     // Cumulative heights in units of the reading width.
     starts: Vec<f64>,
+    native_width: f32,
+    aspect: f64,
     textures: HashMap<Band, TextureHandle>,
     pending: Vec<Band>,
     playback: animation::Playback,
     anchor: (usize, f32),
     width: f32,
-    fixed_width_px: Option<f32>,
+    sizing: Sizing,
+    before_actual: Option<SavedView>,
+    reading_position: Option<(usize, f32)>,
+    actions: Vec<ViewAction>,
+    side_step: Option<isize>,
     canvas: Option<(Rect, egui::LayerId)>,
     #[cfg(target_os = "macos")]
     swipe: Option<super::swipe::Monitor>,
@@ -52,12 +91,18 @@ impl Reader {
             image_labels: vec![],
             jump: None,
             starts: vec![],
+            native_width: 0.,
+            aspect: 0.,
             textures: HashMap::new(),
             pending: Vec::new(),
             playback: Default::default(),
             anchor: (0, 0.),
             width: 0.,
-            fixed_width_px: None,
+            sizing: Sizing::default(),
+            before_actual: None,
+            reading_position: None,
+            actions: Vec::new(),
+            side_step: None,
             canvas: None,
             #[cfg(target_os = "macos")]
             swipe: None,
@@ -68,12 +113,8 @@ impl Reader {
             restore,
         }
     }
-    pub fn change(&mut self, index: usize) -> Plan {
-        self.chapter = index;
-        self.pages.clear();
-        self.image_labels.clear();
-        self.jump = None;
-        self.canvas = None;
+    fn reset_navigation(&mut self) {
+        self.side_step = None;
         #[cfg(any(windows, test))]
         {
             self.navigation = Default::default();
@@ -82,6 +123,18 @@ impl Reader {
         {
             self.swipe = None;
         }
+    }
+    pub fn change(&mut self, index: usize) -> Plan {
+        self.chapter = index;
+        self.pages.clear();
+        self.image_labels.clear();
+        self.jump = None;
+        self.canvas = None;
+        self.before_actual = None;
+        self.reading_position = None;
+        self.offset_x = 0.;
+        self.actions.clear();
+        self.reset_navigation();
         self.textures.clear();
         self.pending.clear();
         self.playback = Default::default();
@@ -90,11 +143,15 @@ impl Reader {
         Plan::Chapter(self.book.chapters[index].clone(), None)
     }
     pub fn install(&mut self, pages: Vec<Page>) {
-        self.starts = vec![0.];
+        self.native_width = pages.iter().map(|p| p.size[0]).max().unwrap_or(1) as f32;
+        // Compensated sum keeps the 3:1 boundary stable across many slices.
+        self.aspect = 0.;
+        let mut error = 0.;
         for page in &pages {
-            self.starts.push(
-                self.starts.last().unwrap() + f64::from(page.size[1]) / f64::from(page.size[0]),
-            );
+            let ratio = f64::from(page.size[1]) / f64::from(page.size[0]) - error;
+            let sum = self.aspect + ratio;
+            error = (sum - self.aspect) - ratio;
+            self.aspect = sum;
         }
         if let Some(b) = self
             .restore
@@ -105,6 +162,13 @@ impl Reader {
                 .position(|p| p.path == self.book.chapters[self.chapter].join(&b.page))
         {
             self.anchor = (i, b.fraction.clamp(0., 1.));
+            if matches!(
+                self.sizing.mode.resolve([1., self.aspect]),
+                DisplayMode::Fit | DisplayMode::Height
+            ) {
+                self.reading_position = Some(self.anchor);
+                self.anchor = (0, 0.);
+            }
         }
         if self.book.chapters.len() == 1 {
             let mut seen = HashSet::new();
@@ -132,9 +196,33 @@ impl Reader {
                 .collect();
         }
         self.pages = pages;
+        self.rebuild_starts();
+    }
+
+    fn rebuild_starts(&mut self) {
+        self.starts.clear();
+        self.starts.push(0.);
+        for page in &self.pages {
+            let width = if self.sizing.native {
+                self.native_width
+            } else {
+                page.size[0] as f32
+            };
+            self.starts
+                .push(self.starts.last().unwrap() + f64::from(page.size[1]) / f64::from(width));
+        }
+    }
+
+    fn page_width(&self, i: usize) -> f32 {
+        if self.sizing.native {
+            self.width * (self.pages[i].size[0] as f32 / self.native_width)
+        } else {
+            self.width
+        }
     }
     pub fn bookmark(&self) -> Option<Bookmark> {
-        let page = self.pages.get(self.anchor.0)?;
+        let (i, fraction) = self.reading_position.unwrap_or(self.anchor);
+        let page = self.pages.get(i)?;
         Some(Bookmark {
             root: self.book.root.clone(),
             chapter: self.book.chapters[self.chapter]
@@ -146,7 +234,7 @@ impl Reader {
                 .strip_prefix(&self.book.chapters[self.chapter])
                 .ok()?
                 .to_owned(),
-            fraction: self.anchor.1,
+            fraction,
         })
     }
     pub fn receive(
@@ -219,7 +307,11 @@ impl Reader {
                     .to_string_lossy()
             }
         };
-        let mut target = None;
+        let mut target = self
+            .side_step
+            .take()
+            .and_then(|step| current.checked_add_signed(step))
+            .filter(|&i| i < count);
         #[cfg(target_os = "macos")]
         if let Some(step) = self.swipe.as_ref().and_then(|s| s.take_step()) {
             target = current.checked_add_signed(step).filter(|&i| i < count);
@@ -280,22 +372,17 @@ impl Reader {
             target.filter(|&i| i != current)
         }
     }
-    pub fn fit(&mut self) {
-        self.fixed_width_px = None;
+    pub fn display_mode(&self) -> DisplayMode {
+        self.sizing.mode
     }
-    pub fn actual_size(&mut self) {
-        if let Some(page) = self.pages.get(self.anchor.0) {
-            self.fixed_width_px = Some(page.size[0] as f32);
-        }
-    }
-    pub fn zoom(&mut self, factor: f32, pixels_per_point: f32) {
-        if self.width > 0. {
-            self.fixed_width_px = Some((self.width * pixels_per_point * factor).clamp(1., 262144.));
+    pub fn action(&mut self, action: ViewAction) {
+        if !self.pages.is_empty() {
+            self.actions.push(action);
         }
     }
     pub fn scale(&self, pixels_per_point: f32) -> Option<f32> {
         let page = self.pages.get(self.anchor.0)?;
-        Some(self.width * pixels_per_point / page.size[0] as f32)
+        Some(self.page_width(self.anchor.0) * pixels_per_point / page.size[0] as f32)
     }
     pub fn details(&self, ui: &mut egui::Ui, lang: Language, p: Palette) {
         if let Some(page) = self.pages.get(self.anchor.0) {
@@ -326,12 +413,41 @@ impl Reader {
             .saturating_sub(1)
             .min(self.pages.len() - 1)
     }
-    // Handle Shift before egui maps Shift + wheel to horizontal scrolling.
     pub fn route_wheel(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
         let Some((rect, layer)) = self.canvas else {
             return;
         };
-        let mut pointer = ctx.input(|i| i.pointer.hover_pos());
+        route_zoom(ctx, input, rect, layer);
+        // Pinches and modified wheels cancel even a partially completed swipe.
+        if !input.focused
+            || input
+                .events
+                .iter()
+                .any(|e| matches!(e, egui::Event::Zoom(_)))
+        {
+            self.reset_navigation();
+            return;
+        }
+        let multiple = self.book.chapters.len() > 1;
+        if multiple {
+            for event in &input.events {
+                if let egui::Event::PointerButton {
+                    pos,
+                    button,
+                    pressed: true,
+                    ..
+                } = event
+                    && rect.contains(*pos)
+                    && ctx.layer_id_at(*pos) == Some(layer)
+                {
+                    match button {
+                        egui::PointerButton::Extra1 => self.side_step = Some(-1),
+                        egui::PointerButton::Extra2 => self.side_step = Some(1),
+                        _ => {}
+                    }
+                }
+            }
+        }
         #[cfg(any(windows, test))]
         self.navigation.route(
             ctx,
@@ -339,37 +455,212 @@ impl Reader {
             rect,
             layer,
             self.width <= rect.width(),
-            self.book.chapters.len() > 1,
+            multiple && self.side_step.is_none(),
         );
-        for event in &mut input.events {
-            match event {
-                egui::Event::PointerMoved(pos) => pointer = Some(*pos),
-                egui::Event::PointerGone => pointer = None,
-                egui::Event::MouseWheel {
-                    unit,
-                    delta,
-                    modifiers,
-                    ..
-                } if modifiers.shift
-                    && *delta != egui::Vec2::ZERO
-                    && pointer
-                        .is_some_and(|p| rect.contains(p) && ctx.layer_id_at(p) == Some(layer)) =>
-                {
-                    // Some platforms report Shift + vertical wheel on the x axis.
-                    let distance = if delta.y != 0. { delta.y } else { delta.x };
-                    let scale = match unit {
-                        egui::MouseWheelUnit::Point => 1.,
-                        egui::MouseWheelUnit::Line => {
-                            ctx.options(|o| o.input_options.line_scroll_speed)
-                        }
-                        egui::MouseWheelUnit::Page => rect.height(),
-                    };
-                    *event = egui::Event::Zoom((distance * scale / 140.).clamp(-1.2, 1.2).exp());
+    }
+
+    fn prepare_view(
+        &mut self,
+        ui: &mut egui::Ui,
+        rect: Rect,
+    ) -> (egui::ScrollArea, egui::Vec2, f32) {
+        let dpi = ui.ctx().pixels_per_point();
+        let previous = self
+            .canvas
+            .replace((rect, ui.layer_id()))
+            .map_or(rect, |c| c.0);
+        let jump = self.jump.take();
+        if let Some(i) = jump {
+            // A page jump needs a scrollable strip when the whole chapter fits.
+            if matches!(
+                self.sizing.mode.resolve([1., self.aspect]),
+                DisplayMode::Fit | DisplayMode::Height
+            ) {
+                self.actions.push(ViewAction::Mode(DisplayMode::Width));
+            }
+            self.reading_position = None;
+            self.anchor = (i, 0.);
+            self.before_actual = None;
+        }
+        let double_click = ui
+            .ctx()
+            .read_response(ui.id().with("comic canvas"))
+            .filter(|r| r.double_clicked())
+            .and_then(|r| r.interact_pointer_pos());
+        let mut focus = None;
+        let mut movement = egui::Vec2::ZERO;
+        let mut center_x = self.width == 0.;
+        let mut seek = None;
+        let mut page_step = 0.;
+        let mut reposition =
+            jump.is_some() || !self.actions.is_empty() || previous.size() != rect.size();
+        let native = self.sizing.native;
+        let old_margin = (previous.size()
+            - vec2(
+                self.width,
+                (*self.starts.last().unwrap() * f64::from(self.width)) as f32,
+            ))
+        .max(egui::Vec2::ZERO)
+            * 0.5;
+        let mut clicked = None;
+        if let Some(point) = double_click
+            && self.width > 0.
+        {
+            reposition = true;
+            if self.sizing.mode == DisplayMode::Actual {
+                if let Some(saved) = self.before_actual.take() {
+                    self.sizing = saved.sizing;
+                    self.anchor = saved.anchor;
+                    self.offset_x = saved.offset_x;
+                    self.reading_position = saved.reading_position;
+                } else {
+                    self.sizing = Sizing::default();
                 }
-                _ => {}
+            } else {
+                let local = point - rect.min;
+                let (page, fraction) = self.anchor;
+                let top = self.starts[page]
+                    + (self.starts[page + 1] - self.starts[page]) * f64::from(fraction);
+                let y = top + f64::from((local.y - old_margin.y) / self.width);
+                let i = self.page_at(y);
+                let fraction = (y - self.starts[i]) / (self.starts[i + 1] - self.starts[i]);
+                let x = (self.offset_x + local.x - old_margin.x - self.width * 0.5)
+                    / self.page_width(i);
+                clicked = Some((i, fraction, x));
+                focus = Some(local);
+                self.actions.push(ViewAction::Mode(DisplayMode::Actual));
+            }
+        } else if ui.rect_contains_pointer(rect)
+            && let Some((point, factor)) = ui.input(|i| {
+                let factor = i.zoom_delta();
+                i.pointer
+                    .hover_pos()
+                    .filter(|_| factor != 1.)
+                    .map(|p| (p, factor))
+            })
+        {
+            focus = Some(point - rect.min);
+            self.actions.push(ViewAction::Zoom(factor));
+        }
+        for action in self.actions.drain(..) {
+            match action {
+                ViewAction::Mode(mode) => {
+                    if mode == DisplayMode::Custom {
+                        continue;
+                    }
+                    if mode == DisplayMode::Actual && self.sizing.mode != mode {
+                        self.before_actual = Some(SavedView {
+                            sizing: self.sizing,
+                            anchor: self.anchor,
+                            offset_x: self.offset_x,
+                            reading_position: self.reading_position,
+                        });
+                    } else if mode != DisplayMode::Actual {
+                        self.before_actual = None;
+                    }
+                    self.sizing.mode = mode;
+                    self.sizing.native = mode == DisplayMode::Actual;
+                    // Looking at the entire chapter should not overwrite the bookmark.
+                    if matches!(
+                        mode.resolve([1., self.aspect]),
+                        DisplayMode::Fit | DisplayMode::Height
+                    ) {
+                        self.reading_position.get_or_insert(self.anchor);
+                        self.anchor = (0, 0.);
+                    } else if let Some(position) = self.reading_position.take()
+                        && clicked.is_none()
+                    {
+                        self.anchor = position;
+                    }
+                    center_x = true;
+                }
+                ViewAction::Zoom(factor) => {
+                    let width = self.sizing.width(self.aspect, self.native_width, rect, dpi);
+                    self.reading_position = None;
+                    self.sizing.mode = DisplayMode::Custom;
+                    self.sizing.custom_px = (width * dpi * factor).clamp(1., 262144.);
+                    self.before_actual = None;
+                    center_x = true;
+                }
+                ViewAction::Pan(delta) => movement -= delta,
+                ViewAction::Page(direction) => page_step += direction * PAGE_FRACTION,
+                ViewAction::Home => seek = Some(0.),
+                ViewAction::End => seek = Some(1.),
             }
         }
+        let width = self.sizing.width(self.aspect, self.native_width, rect, dpi);
+        if self.sizing.native != native {
+            self.rebuild_starts();
+        }
+        let height = (*self.starts.last().unwrap() * f64::from(width)) as f32;
+        let resolved = self.sizing.mode.resolve([1., self.aspect]);
+        let overview = matches!(resolved, DisplayMode::Fit | DisplayMode::Height);
+        // Keep an explicitly selected short final image at the top. End always
+        // goes to the true bottom of the chapter, without a trailing blank strip.
+        let (i, fraction) = self.anchor;
+        let w = f64::from(width);
+        let mut extent = if overview {
+            height.min(rect.height())
+        } else {
+            height
+        };
+        if !overview && !self.image_labels.is_empty() && i > 0 && seek.is_none() {
+            extent = extent.max((self.starts[i] * w) as f32 + rect.height());
+        }
+        let size = vec2(width, extent);
+        let margin = (rect.size() - size).max(egui::Vec2::ZERO) * 0.5;
+        let max_offset = (size - rect.size()).max(egui::Vec2::ZERO);
+        let axis = usize::from(max_offset.x == 0. || (max_offset.y > 0.01 && height >= width));
+        movement[axis] += page_step * rect.size()[axis];
+        let mut source = egui::scroll_area::ScrollSource::ALL;
+        if ui.input(|i| {
+            use egui::PointerButton::{Extra1, Extra2, Secondary};
+            [Secondary, Extra1, Extra2]
+                .into_iter()
+                .any(|b| i.pointer.button_down(b) || i.pointer.button_released(b))
+        }) {
+            source.drag = egui::scroll_area::DragScroll::Never;
+        }
+        let mut area = egui::ScrollArea::new([width > rect.width(), true])
+            .id_salt(("comic", &self.book.root, self.chapter))
+            .auto_shrink([false; 2])
+            .scroll_source(source);
+        if reposition || width != self.width {
+            let top = self.starts[i] + (self.starts[i + 1] - self.starts[i]) * f64::from(fraction);
+            let mut offset = vec2(self.offset_x, (top * w) as f32);
+            if let Some(local) = focus
+                && self.width > 0.
+            {
+                if let Some((page, fraction, x)) = clicked {
+                    let y =
+                        self.starts[page] + fraction * (self.starts[page + 1] - self.starts[page]);
+                    offset = vec2(
+                        width * 0.5 + x * self.pages[page].size[0] as f32 / dpi,
+                        (y * w) as f32,
+                    ) + margin
+                        - local;
+                } else {
+                    let ratio = width / self.width;
+                    offset.x *= ratio;
+                    offset += (local - old_margin) * ratio - local + margin;
+                }
+            } else if self.sizing.mode == DisplayMode::Auto
+                && resolved == DisplayMode::Height
+                && center_x
+            {
+                offset.x = 0.;
+            } else if center_x {
+                offset.x = max_offset.x * 0.5;
+            }
+            if let Some(edge) = seek {
+                offset[axis] = max_offset[axis] * edge;
+            }
+            area = area.scroll_offset((offset + movement).clamp(egui::Vec2::ZERO, max_offset));
+        }
+        self.width = width;
+        (area, margin, extent)
     }
+
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -382,25 +673,17 @@ impl Reader {
         }
         ui.spacing_mut().scroll.floating = true;
         let rect = ui.available_rect_before_wrap();
-        self.canvas = Some((rect, ui.layer_id()));
-        let available = rect.width().max(1.);
-        let gesture = ui
-            .input(|i| {
-                let factor = i.zoom_delta();
-                i.pointer
-                    .hover_pos()
-                    .filter(|_| factor != 1.)
-                    .map(|p| (p, factor))
-            })
-            .filter(|_| ui.rect_contains_pointer(rect));
-        if let Some((_, factor)) = gesture {
-            self.zoom(factor, ui.ctx().pixels_per_point());
+        if !rect.is_positive() {
+            return;
         }
-        let width = self
-            .fixed_width_px
-            .map_or(available, |px| px / ui.ctx().pixels_per_point());
+        let old_view = (self.width, self.sizing.mode, self.anchor.0);
+        let (area, margin, extent) = self.prepare_view(ui, rect);
+        let width = self.width;
         #[cfg(target_os = "macos")]
-        if width <= available && self.book.chapters.len() > 1 {
+        if width <= rect.width()
+            && self.book.chapters.len() > 1
+            && ui.input(|i| i.zoom_delta() == 1.)
+        {
             let canvas = (rect, ui.layer_id());
             if let Some(swipe) = &self.swipe {
                 swipe.set_canvas(canvas);
@@ -412,48 +695,19 @@ impl Reader {
         }
         let w = f64::from(width);
         let total = (self.starts.last().unwrap() * w) as f32;
-        let jump = self.jump.take();
-        if let Some(i) = jump {
-            self.anchor = (i, 0.);
-        }
-        // Allow a short final slice to reach the top when explicitly selected.
-        let mut extent = total;
-        if !self.image_labels.is_empty() {
-            extent = extent.max((self.starts[self.anchor.0] * w) as f32 + ui.available_height());
-        }
-        let bottom = (extent - ui.available_height()).max(0.);
-        let mut area = egui::ScrollArea::new([width > available, true])
-            .id_salt(("comic", &self.book.root, self.chapter))
-            .auto_shrink([false; 2]);
-        #[cfg(any(windows, test))]
-        if width > available {
-            area = area.scroll_source(egui::scroll_area::ScrollSource::ALL);
-        }
-        if width != self.width || jump.is_some() {
-            let (i, f) = self.anchor;
-            let y = self.starts[i] + (self.starts[i + 1] - self.starts[i]) * f64::from(f);
-            let mut top = (y * w) as f32;
-            let mut left = if jump.is_some() {
-                self.offset_x
-            } else {
-                ((width - available) * 0.5).max(0.)
-            };
-            if let Some((pos, _)) = gesture
-                && self.width > 0.
-            {
-                let focus = pos - rect.min;
-                let ratio = width / self.width;
-                top += focus.y * (ratio - 1.);
-                let old_margin = ((available - self.width) * 0.5).max(0.);
-                left = (self.offset_x + focus.x - old_margin) * ratio - focus.x;
-            }
-            area = area
-                .vertical_scroll_offset(top.clamp(0., bottom))
-                .horizontal_scroll_offset(left.clamp(0., (width - available).max(0.)));
-            self.width = width;
-        }
+        // A full chapter may expose hundreds of bands at once. Request small
+        // textures from the worker and upgrade them as the reader zooms in.
+        let limit = ((width * ui.ctx().pixels_per_point())
+            .ceil()
+            .clamp(16., 2048.) as u32)
+            .next_power_of_two();
+        let bottom = (extent - rect.height()).max(0.);
+        let canvas_id = ui.id().with("comic canvas");
         let out = area.show_viewport(ui, |ui, viewport| {
-            let origin = ui.min_rect().min + vec2(((available - width) * 0.5).max(0.), 0.);
+            // A click target above the drag surface but below both scrollbars.
+            ui.interact(rect, canvas_id, egui::Sense::click());
+            let origin = ui.min_rect().min + margin;
+            let viewport = viewport.translate(-margin);
             ui.set_min_size(vec2(width, extent));
             let low = (viewport.top() - viewport.height()).max(0.);
             let high = (viewport.bottom() + 2. * viewport.height()).min(total);
@@ -482,7 +736,8 @@ impl Reader {
                 }
                 let [pw, ph] = page.size;
                 let step = band_height(pw);
-                let scale = w / f64::from(pw);
+                let page_width = self.page_width(i);
+                let scale = f64::from(page_width) / f64::from(pw);
                 let band_at = |y: f32| {
                     ((f64::from(y - top).max(0.) / scale) as u32 / step).min((ph - 1) / step)
                 };
@@ -498,9 +753,10 @@ impl Reader {
                     };
                     let visible = start < viewport.bottom() && stop > viewport.top();
                     if visible && let Some(texture) = self.textures.get(&band) {
+                        let left = (width - page_width) * 0.5;
                         let rect = Rect::from_min_max(
-                            origin + vec2(0., start),
-                            origin + vec2(width, stop),
+                            origin + vec2(left, start),
+                            origin + vec2(left + page_width, stop),
                         );
                         render::paint_texture(ui.painter(), texture, rect);
                     }
@@ -540,7 +796,11 @@ impl Reader {
                     budget -= bytes;
                 }
                 keep.insert(band);
-                if !self.textures.contains_key(&band) && next.len() < BANDS_PER_REQUEST {
+                let page = &self.pages[band.page];
+                let needs_texture = self.textures.get(&band).is_none_or(|texture| {
+                    !page.gif && texture.size()[0] < page.size[0].min(limit) as usize
+                });
+                if needs_texture && next.len() < BANDS_PER_REQUEST {
                     missing_visible |= !offscreen;
                     next.push(band);
                 }
@@ -569,6 +829,7 @@ impl Reader {
                             (band, page.path.clone(), page.size)
                         })
                         .collect(),
+                    limit,
                 ));
                 self.pending = next;
             }
@@ -576,11 +837,14 @@ impl Reader {
         self.offset_x = out.state.offset.x;
         let at = f64::from(out.state.offset.y.clamp(0., bottom)) / w;
         // egui stores offsets as f32, so an exact boundary can round down.
-        let i = self.page_at(at + 0.5 / w);
+        let i = self.page_at(if at == 0. { 0. } else { at + 0.5 / w });
         self.anchor = (
             i,
             ((at - self.starts[i]) / (self.starts[i + 1] - self.starts[i])).clamp(0., 1.) as f32,
         );
+        if old_view != (self.width, self.sizing.mode, self.anchor.0) {
+            ui.ctx().request_repaint();
+        }
     }
 }
 
@@ -588,6 +852,291 @@ impl Reader {
 mod tests {
     use super::*;
     use crate::comic::Session;
+
+    fn strip(
+        sizes: &[[u32; 2]],
+    ) -> (
+        Reader,
+        impl FnMut(&mut Reader, Vec<egui::Event>) -> egui::FullOutput,
+    ) {
+        let ctx = egui::Context::default();
+        let worker = Worker::new(ctx.clone());
+        let mut ticket = Ticket::default();
+        let mut reader = Reader::new(
+            Book {
+                root: "chapter".into(),
+                chapters: vec!["chapter".into()],
+            },
+            None,
+        );
+        reader.install(
+            sizes
+                .iter()
+                .enumerate()
+                .map(|(i, &size)| Page {
+                    path: format!("chapter/{i}.png").into(),
+                    size,
+                    gif: false,
+                    error: None,
+                })
+                .collect(),
+        );
+        let mut time = 0.;
+        let mut frame = move |reader: &mut Reader, events| {
+            time += 0.1;
+            let mut input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(400., 400.))),
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            reader.route_wheel(&ctx, &mut input);
+            ctx.run_ui(input, |root| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(root, |ui| {
+                        reader.show(ui, Language::English, &worker, &mut ticket)
+                    });
+            })
+        };
+        frame(&mut reader, vec![]);
+        (reader, frame)
+    }
+
+    #[test]
+    fn chapter_matches_unsplit_image_in_all_five_modes() -> anyhow::Result<()> {
+        use std::io::{Cursor, Write};
+        let temp = tempfile::tempdir()?;
+        let folder = temp.path().join("split");
+        std::fs::create_dir(&folder)?;
+        let archive = temp.path().join("split.cbz");
+        let mut writer = zip::ZipWriter::new(std::fs::File::create(&archive)?);
+        for (i, h) in [30, 100, 70, 160].into_iter().enumerate() {
+            let mut buf = Cursor::new(Vec::new());
+            image::RgbImage::new(120, h).write_to(&mut buf, image::ImageFormat::Png)?;
+            let name = format!("{i}.png");
+            std::fs::write(folder.join(&name), buf.get_ref())?;
+            writer.start_file(name, zip::write::SimpleFileOptions::default())?;
+            writer.write_all(buf.get_ref())?;
+        }
+        writer.finish()?;
+        for path in [folder, archive] {
+            let pages = crate::comic::Decoder::default().pages(&path, || false)?;
+            assert_eq!(pages.len(), 4);
+            let sizes = pages.iter().map(|p| p.size).collect::<Vec<_>>();
+            let (mut reader, mut frame) = strip(&sizes);
+            let mut camera = crate::render::Camera::default();
+            for (mode, _) in crate::interaction::DISPLAY_MODES {
+                let action = ViewAction::Mode(mode);
+                reader.action(action);
+                frame(&mut reader, vec![]);
+                camera.action(action);
+                camera.layout(reader.canvas.unwrap().0, [120., 360.], 1., true);
+                assert!(
+                    (reader.width - camera.pixel_scale() as f32 * 120.).abs() < 0.001,
+                    "{mode:?}"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn auto_uses_combined_aspect_and_opens_wide_chapters_at_left() {
+        for (sizes, expected) in [
+            (vec![[600, 200], [600, 400]], 384.),
+            (vec![[600, 100], [600, 100]], 1200.),
+            (vec![[600, 600]; 3], 400.),
+            (vec![[600, 60]; 30], 400.),
+        ] {
+            let (reader, _) = strip(&sizes);
+            assert!((reader.width - expected).abs() < 0.001);
+            assert_eq!(reader.offset_x, 0.);
+        }
+    }
+
+    #[test]
+    fn overview_double_click_targets_native_pixels_of_mixed_width_page() {
+        let (mut reader, mut frame) = strip(&[[1200, 1200], [600, 1200], [300, 300]]);
+        reader.action(ViewAction::Mode(DisplayMode::Height));
+        let pos = egui::pos2(220., 200.);
+        frame(&mut reader, vec![egui::Event::PointerMoved(pos)]);
+        let double =
+            |reader: &mut Reader,
+             frame: &mut dyn FnMut(&mut Reader, Vec<egui::Event>) -> egui::FullOutput| {
+                for _ in 0..2 {
+                    frame(
+                        reader,
+                        [true, false]
+                            .map(|pressed| egui::Event::PointerButton {
+                                pos,
+                                button: egui::PointerButton::Primary,
+                                pressed,
+                                modifiers: egui::Modifiers::NONE,
+                            })
+                            .into(),
+                    );
+                }
+            };
+        double(&mut reader, &mut frame);
+        assert_eq!(reader.anchor.0, 1);
+        assert!((reader.anchor.1 - 1. / 3.).abs() < 0.001);
+        assert!((reader.offset_x - 500.).abs() < 0.01);
+        for _ in 0..5 {
+            frame(&mut reader, vec![]);
+        }
+        double(&mut reader, &mut frame);
+        assert_eq!(reader.display_mode(), DisplayMode::Height);
+        assert_eq!(reader.width, 100.);
+        assert_eq!(reader.anchor, (0, 0.));
+    }
+
+    #[test]
+    fn overview_keeps_bookmark_and_page_jump_resumes_reading() {
+        let (mut reader, mut frame) = strip(&[[1200, 3476]; 18]);
+        reader.jump = Some(4);
+        frame(&mut reader, vec![]);
+        let saved = reader.bookmark().unwrap();
+        for mode in [DisplayMode::Height, DisplayMode::Fit, DisplayMode::Width] {
+            reader.action(ViewAction::Mode(mode));
+            frame(&mut reader, vec![]);
+            assert_eq!(reader.bookmark().unwrap().page, saved.page);
+        }
+        assert_eq!(reader.anchor.0, 4);
+        reader.action(ViewAction::Mode(DisplayMode::Height));
+        frame(&mut reader, vec![]);
+        assert!((reader.width * 3476. / 1200. * 18. - 400.).abs() < 0.001);
+        reader.jump = Some(9);
+        frame(&mut reader, vec![]);
+        assert_eq!(reader.sizing.mode, DisplayMode::Width);
+        assert_eq!(reader.anchor.0, 9);
+    }
+
+    #[test]
+    fn page_modes_and_keyboard_navigation_use_reading_viewport() {
+        let (mut reader, mut frame) = strip(&[[100, 300], [600, 300], [120, 960]]);
+        let mut apply = |reader: &mut Reader, action| {
+            reader.action(action);
+            frame(reader, vec![]);
+        };
+        assert_eq!(reader.display_mode(), DisplayMode::Auto);
+        assert_eq!(reader.width, 400.);
+        apply(&mut reader, ViewAction::Page(1.));
+        assert!((reader.anchor.1 - 0.3).abs() < 1e-5);
+        apply(&mut reader, ViewAction::Pan(vec2(0., -940.)));
+        assert_eq!(reader.anchor.0, 1);
+        for (mode, fraction) in [(DisplayMode::Fit, 0.96), (DisplayMode::Height, 1.)] {
+            apply(&mut reader, ViewAction::Mode(mode));
+            assert!((reader.width * 11.5 - 400. * fraction).abs() < 0.001);
+            assert_eq!(reader.anchor, (0, 0.));
+            apply(&mut reader, ViewAction::Page(1.));
+            assert_eq!(reader.anchor, (0, 0.));
+        }
+        apply(&mut reader, ViewAction::Mode(DisplayMode::Actual));
+        assert_eq!(reader.width, 600.);
+        assert_eq!(reader.offset_x, 100.);
+        assert_eq!(reader.page_width(0), 100.);
+        assert_eq!(reader.page_width(2), 120.);
+        assert_eq!(reader.scale(1.), Some(1.));
+        apply(&mut reader, ViewAction::Mode(DisplayMode::Width));
+        assert_eq!(reader.width, 400.);
+        apply(&mut reader, ViewAction::End);
+        assert_eq!(reader.anchor, (2, 0.875));
+        apply(&mut reader, ViewAction::Page(1.));
+        assert_eq!(reader.anchor, (2, 0.875));
+        apply(&mut reader, ViewAction::Home);
+        apply(&mut reader, ViewAction::Page(-1.));
+        assert_eq!(reader.anchor, (0, 0.));
+    }
+
+    #[test]
+    fn double_click_toggles_actual_pixels_and_restores_custom_position() {
+        let (mut reader, mut frame) = strip(&[[1200, 3600]]);
+        let p = egui::pos2(120., 200.);
+        let click = || {
+            [true, false]
+                .map(|pressed| egui::Event::PointerButton {
+                    pos: p,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                })
+                .to_vec()
+        };
+        reader.action(ViewAction::Zoom(1.5));
+        reader.action(ViewAction::Pan(vec2(-50., -300.)));
+        frame(&mut reader, vec![egui::Event::PointerMoved(p)]);
+        let before = (reader.anchor, reader.offset_x);
+        frame(&mut reader, click());
+        frame(&mut reader, click());
+        assert_eq!(reader.display_mode(), DisplayMode::Actual);
+        assert_eq!(reader.width, 1200.);
+        assert!((reader.offset_x - 420.).abs() < 0.01);
+        assert!((reader.anchor.1 * 3600. - 800.).abs() < 0.01);
+        reader.action(ViewAction::Page(1.));
+        for _ in 0..5 {
+            frame(&mut reader, vec![]);
+        }
+        frame(&mut reader, click());
+        frame(&mut reader, click());
+        assert_eq!(reader.display_mode(), DisplayMode::Custom);
+        assert_eq!(reader.width, 600.);
+        assert_eq!((reader.anchor, reader.offset_x), before);
+    }
+
+    #[test]
+    fn comic_drags_with_primary_and_middle_buttons() {
+        use egui::PointerButton::{Middle, Primary, Secondary};
+        for button in [Primary, Middle, Secondary] {
+            let (mut reader, mut frame) = strip(&[[800, 2400]]);
+            let pos = egui::pos2(180., 180.);
+            reader.action(ViewAction::Mode(DisplayMode::Actual));
+            frame(&mut reader, vec![egui::Event::PointerMoved(pos)]);
+            frame(
+                &mut reader,
+                vec![egui::Event::PointerButton {
+                    pos,
+                    button,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            );
+            frame(
+                &mut reader,
+                vec![egui::Event::PointerMoved(pos - vec2(40., 60.))],
+            );
+            let (x, y) = if button == Secondary {
+                (200., 0.)
+            } else {
+                (240., 60.)
+            };
+            assert!((reader.offset_x - x).abs() < 0.01, "{button:?}");
+            assert!((reader.anchor.1 * 2400. - y).abs() < 0.01, "{button:?}");
+        }
+    }
+
+    #[test]
+    fn double_clicking_a_scrollbar_does_not_zoom() {
+        let (mut reader, mut frame) = strip(&[[800, 2400]]);
+        let pos = egui::pos2(396., 80.);
+        for _ in 0..4 {
+            frame(&mut reader, vec![egui::Event::PointerMoved(pos)]);
+        }
+        for _ in 0..2 {
+            frame(
+                &mut reader,
+                [true, false]
+                    .map(|pressed| egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    })
+                    .to_vec(),
+            );
+        }
+        assert_eq!(reader.display_mode(), DisplayMode::Auto);
+    }
 
     #[test]
     fn mixed_archive_chapters_restore_nested_long_page() -> anyhow::Result<()> {
@@ -699,19 +1248,19 @@ mod tests {
         for (step, width) in [400., 650., 650., 650., 650., 650.].into_iter().enumerate() {
             let expected = match step {
                 2 => {
-                    reader.actual_size();
+                    reader.action(ViewAction::Mode(DisplayMode::Actual));
                     Some(1.)
                 }
                 3 => {
-                    reader.zoom(1.25, ctx.pixels_per_point());
+                    reader.action(ViewAction::Zoom(1.25));
                     Some(1.25)
                 }
                 4 => {
-                    reader.zoom(0.8, ctx.pixels_per_point());
+                    reader.action(ViewAction::Zoom(0.8));
                     Some(1.)
                 }
                 5 => {
-                    reader.fit();
+                    reader.action(ViewAction::Mode(DisplayMode::Width));
                     None
                 }
                 _ => None,
@@ -762,7 +1311,7 @@ mod tests {
             gif: false,
             error: None,
         }]);
-        reader.actual_size();
+        reader.action(ViewAction::Mode(DisplayMode::Actual));
         let pos = egui::pos2(160., 160.);
         let mut frame = |reader: &mut Reader, events| {
             let mut input = egui::RawInput {
@@ -810,8 +1359,17 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(180));
         assert_eq!(frame(&mut reader, vec![]), None);
 
-        reader.fit();
+        reader.action(ViewAction::Mode(DisplayMode::Width));
         frame(&mut reader, vec![]);
+        // Interrupt a pending swipe with a pinch. The trailing horizontal deltas
+        // in the same frame must not switch chapters either.
+        assert_eq!(frame(&mut reader, vec![pan()]), None);
+        assert_eq!(
+            frame(&mut reader, vec![egui::Event::Zoom(0.9), pan()]),
+            None
+        );
+        std::thread::sleep(std::time::Duration::from_millis(180));
+        assert_eq!(frame(&mut reader, vec![]), None);
         assert_eq!(frame(&mut reader, vec![pan()]), None);
         std::thread::sleep(std::time::Duration::from_millis(180));
         // The Windows user may have reversed their touchpad direction.
@@ -953,6 +1511,8 @@ mod tests {
         assert_eq!(rects.len(), 2);
         assert_eq!(rects[0].bottom(), rects[1].top());
         assert_eq!(rects[0].x_range(), rects[1].x_range());
+        let center = (rects[0].top() + rects[1].bottom()) * 0.5;
+        assert!((center - reader.canvas.unwrap().0.center().y).abs() < 1.);
     }
 
     #[test]
